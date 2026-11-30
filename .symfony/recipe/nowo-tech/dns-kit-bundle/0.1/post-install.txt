@@ -1,0 +1,4 @@
+  * Generate the DNS Kit root key into <comment>NOWO_DNS_KIT_KEYS</> and <comment>NOWO_DNS_KIT_CURRENT_KEY_ID</>
+    (keep it in your secret store), map the roles in <comment>config/packages/nowo_dns_kit.yaml</>,
+    create the two tables (migrations or schema tool) and run <comment>bin/console nowo:dns-kit:schema-check</>.
+  * Docs: <comment>https://github.com/nowo-tech/DnsKitBundle/blob/main/docs/INSTALLATION.md</>

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Read-only mapping of <prefix>dns_write_log (the prefix and the binary collations are added by SchemaMetadataListener). -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\DnsKitBundle\Infrastructure\Doctrine\Entity\DnsWriteLogEntry" table="dns_write_log" read-only="true">
+        <indexes>
+            <index name="dns_write_log_connection_time" columns="connection_id,occurred_at"/>
+        </indexes>
+        <unique-constraints>
+            <unique-constraint name="dns_write_log_tenant_key" columns="tenant_id,idempotency_key"/>
+        </unique-constraints>
+        <id name="id" type="string" column="id" length="36"/>
+        <field name="tenantId" type="string" column="tenant_id" length="128"/>
+        <field name="connectionId" type="string" column="connection_id" length="36"/>
+        <field name="action" type="string" column="action" length="32"/>
+        <field name="providerZoneId" type="string" column="provider_zone_id" length="64" nullable="true"/>
+        <field name="providerRecordId" type="string" column="provider_record_id" length="64" nullable="true"/>
+        <field name="recordType" type="string" column="record_type" length="8" nullable="true"/>
+        <field name="idempotencyKey" type="string" column="idempotency_key" length="64" nullable="true"/>
+        <field name="requestHash" type="string" column="request_hash" length="64" nullable="true"/>
+        <field name="outcome" type="string" column="outcome" length="16"/>
+        <field name="errorCode" type="string" column="error_code" length="16" nullable="true"/>
+        <field name="flag" type="string" column="flag" length="16" nullable="true"/>
+        <field name="actorId" type="string" column="actor_id" length="128" nullable="true"/>
+        <field name="occurredAt" type="datetime_immutable" column="occurred_at"/>
+    </entity>
+</doctrine-mapping>

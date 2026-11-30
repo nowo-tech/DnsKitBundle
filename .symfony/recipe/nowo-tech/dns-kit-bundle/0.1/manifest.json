@@ -1,0 +1,13 @@
+{
+    "bundles": {
+        "Nowo\\DnsKitBundle\\NowoDnsKitBundle": ["all"]
+    },
+    "copy-from-recipe": {
+        "config/": "%CONFIG_DIR%/"
+    },
+    "env": {
+        "#1": "DNS Kit sodium root keys: JSON map key id => base64 of 32 random bytes (never commit a real value)",
+        "NOWO_DNS_KIT_KEYS": "",
+        "NOWO_DNS_KIT_CURRENT_KEY_ID": ""
+    }
+}

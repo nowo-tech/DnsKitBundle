@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Read-only mapping of <prefix>dns_connection (the prefix and the binary collations are added by SchemaMetadataListener). -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\DnsKitBundle\Infrastructure\Doctrine\Entity\DnsConnection" table="dns_connection" read-only="true">
+        <indexes>
+            <index name="dns_connection_tenant_status" columns="tenant_id,status"/>
+        </indexes>
+        <unique-constraints>
+            <unique-constraint name="dns_connection_tenant_label" columns="tenant_id,label_key"/>
+            <unique-constraint name="dns_connection_tenant_slot" columns="tenant_id,slot"/>
+        </unique-constraints>
+        <id name="id" type="string" column="id" length="36"/>
+        <field name="tenantId" type="string" column="tenant_id" length="128"/>
+        <field name="provider" type="string" column="provider" length="32"/>
+        <field name="label" type="string" column="label" length="80"/>
+        <field name="labelKey" type="string" column="label_key" length="80"/>
+        <field name="slot" type="smallint" column="slot"/>
+        <field name="tokenSealed" type="text" column="token_sealed"/>
+        <field name="tokenKeyId" type="string" column="token_key_id" length="16"/>
+        <field name="tokenLast4" type="string" column="token_last4" length="4"/>
+        <field name="providerTokenId" type="string" column="provider_token_id" length="64" nullable="true"/>
+        <field name="tokenStatus" type="string" column="token_status" length="16"/>
+        <field name="tokenExpiresOn" type="datetime_immutable" column="token_expires_on" nullable="true"/>
+        <field name="scopes" type="json" column="scopes"/>
+        <field name="accounts" type="json" column="accounts"/>
+        <field name="checkedAt" type="datetime_immutable" column="checked_at" nullable="true"/>
+        <field name="status" type="string" column="status" length="16"/>
+        <field name="createdBy" type="string" column="created_by" length="128" nullable="true"/>
+        <field name="createdAt" type="datetime_immutable" column="created_at"/>
+        <field name="updatedBy" type="string" column="updated_by" length="128" nullable="true"/>
+        <field name="updatedAt" type="datetime_immutable" column="updated_at"/>
+        <field name="version" type="integer" column="version"/>
+    </entity>
+</doctrine-mapping>

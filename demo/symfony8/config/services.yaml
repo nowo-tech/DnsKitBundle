@@ -1,0 +1,35 @@
+services:
+  _defaults:
+    autowire: true
+    autoconfigure: true
+
+  App\:
+    resource: '../src/'
+    exclude:
+      - '../src/Kernel.php'
+
+  # Demo only: the kit's HTTP client is a MockHttpClient on the in-memory fake Cloudflare API shipped with the bundle
+  # (Nowo\DnsKitBundle\Testing\FakeCloudflareApi). No request leaves the demo and no real token exists: the fake
+  # accepts any well-formed token on account "Demo account", which holds three zones with a few records
+  # (the zone ids follow the fake's counter: the first zone is md5('fake-cloudflare-1')).
+  Nowo\DnsKitBundle\Testing\FakeCloudflareApi:
+    calls:
+      - addAccount: ['d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0', 'Demo account']
+      - acceptAnyToken: [['d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0']]
+      - addZone: ['d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0', 'example.com']
+      - addZone: ['d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0', 'example.org', 'pending']
+      - addZone: ['d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0', 'münchen.example']
+      - addRecord: ['cf3d695d524818053a1c3fe94ae2696c', {type: A, name: www.example.com, content: 192.0.2.10, proxied: true, ttl: 1}]
+      - addRecord: ['cf3d695d524818053a1c3fe94ae2696c', {type: AAAA, name: www.example.com, content: '2001:db8::10', proxied: true, ttl: 1}]
+      - addRecord: ['cf3d695d524818053a1c3fe94ae2696c', {type: MX, name: example.com, content: mail.example.com, priority: 10, ttl: 3600}]
+      - addRecord: ['cf3d695d524818053a1c3fe94ae2696c', {type: TXT, name: example.com, content: 'v=spf1 include:_spf.example.com ~all', ttl: 300}]
+      - addRecord: ['cf3d695d524818053a1c3fe94ae2696c', {type: CAA, name: example.com, data: {flags: 0, tag: issue, value: letsencrypt.org}, ttl: 1}]
+      - addRecord: ['07326fb5833bd429720ecf593d656c19', {type: CNAME, name: www.example.org, content: example.org, proxied: false, ttl: 1}]
+
+  nowo_dns_kit.http_client:
+    class: Symfony\Component\HttpClient\MockHttpClient
+    arguments: ['@Nowo\DnsKitBundle\Testing\FakeCloudflareApi', 'https://api.cloudflare.com/client/v4/']
+
+  # The outbound guard still runs on every call; it gets a static public answer instead of a real DNS lookup.
+  nowo_dns_kit.dns_lookup:
+    class: Nowo\DnsKitBundle\Testing\StaticDnsLookup
