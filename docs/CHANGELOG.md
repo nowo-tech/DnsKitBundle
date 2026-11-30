@@ -7,8 +7,11 @@ All notable changes to this project are documented in this file. The format foll
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[0.1.0] - 2026-11-30](#010---2026-11-30)
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-11-30
 
 Target 0.1.0 (contract v0.1, slice S1, Q-DNS-1..14 as recommended; immediate security audit before the tag).
 
