@@ -1,0 +1,12 @@
+# Demo configuration. The sodium root key comes from the environment only: the container entrypoint generates
+# NOWO_DNS_KIT_KEYS in .env on the first start (nothing secret is committed). Roles: every signed-in user may view,
+# only ROLE_ADMIN may manage connections, zones and records.
+nowo_dns_kit:
+    secrets:
+        keys: '%env(json:NOWO_DNS_KIT_KEYS)%'
+        current_key_id: '%env(NOWO_DNS_KIT_CURRENT_KEY_ID)%'
+    security:
+        access_roles: ['ROLE_USER']
+        dashboard_roles: ['ROLE_USER']
+        manage_roles: ['ROLE_ADMIN']
+        settings_roles: ['ROLE_ADMIN']

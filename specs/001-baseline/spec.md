@@ -1,0 +1,111 @@
+# Feature Specification: DnsKitBundle baseline
+
+**Feature branch**: `feat/0.1.0`
+**Created**: 2026-12-02
+**Status**: Baseline of 0.1.0 (contract v0.1, [docs/CONTRACT.md](../../docs/CONTRACT.md); answers
+[docs/QUESTIONS.md](../../docs/QUESTIONS.md))
+**Input**: Symfony Beacon spec `270-cloudflare-domains`, tasks T001 (block A) and T007 (block B); owner answers
+Q-DNS-1..14 (2026-12-02).
+
+## Summary
+
+A tenant-scoped DNS management kit: per-tenant connections (label + sealed API token) to a DNS provider, a
+provider-neutral port with a Cloudflare adapter, zone and record services with idempotent writes, host ports for
+access, tenancy, actors, secrets, audit and settings, and post-commit events with TXT values hashed. 0.1.0 has no
+snapshot and no UI (0.2.0).
+
+## User scenarios
+
+### US-01 — Connect a provider account (Priority: P1)
+
+A tenant admin pastes a Cloudflare API token and a label; the kit checks it (scopes as present / missing / unknown),
+stores it sealed, and from then on shows only `****last4`. **Acceptance**: an expired or global key is refused; a
+duplicate label is refused; the token appears in no log, event, exception, dump or column but the sealed one.
+
+### US-02 — Manage zones and records (Priority: P1)
+
+A permitted person lists zones, creates a zone (gets the name servers), creates / updates / deletes records of every
+managed type, and deletes a zone by typing its name. **Acceptance**: a wrong typed name sends nothing; a retried
+submit with the same key changes the provider once.
+
+### US-03 — Tenant isolation (Priority: P1)
+
+Two tenants with look-alike ids connect the same Cloudflare account. **Acceptance**: every call with the other
+tenant's ids answers "not found"; a sealed token copied across tenants does not open.
+
+### US-04 — Safe outbound calls (Priority: P1)
+
+**Acceptance**: only `api.cloudflare.com` is called; private, loopback and metadata answers, redirects and malformed
+ids are refused before any request; a web request never waits on a rate limit.
+
+### US-05 — Host integration, standard and DDD (Priority: P2)
+
+A standard host uses the defaults; a DDD host aliases its checker, gate, resolvers, box and settings provider and maps
+the events to its bus. **Acceptance**: both host kinds run a write end to end in the test suite.
+
+### US-06 — Worker mode and contention (Priority: P2)
+
+**Acceptance**: 500 alternating-tenant calls on one kernel share nothing; races answer `CONFLICT_001` / `CONFLICT_002`
+or a domain code, never a duplicate or a lost update.
+
+### US-07 — Later providers (Priority: P3)
+
+**Acceptance**: a provider adapter passes `DnsProviderContractTestCase`.
+
+## Functional requirements
+
+### Bundle and DI
+
+- **FR-BUNDLE-001**: Strict configuration tree; services registered from it; ports overridable by alias or key.
+- **FR-BUNDLE-002**: Runtime settings through `DnsKitSettingsProviderInterface` (REQ-RUNTIME-004), declared, clamped,
+  env-only controls never from a database.
+
+### Provider port
+
+- **FR-PORT-001**: `DnsProviderInterface` with capabilities; only `DnsKitException` subclasses thrown.
+- **FR-PORT-002**: A shipped conformance suite and test doubles (fake Cloudflare API, static DNS answer).
+
+### Cloudflare adapter
+
+- **FR-CF-001**: Constant base URL, OutboundUrlGuard, no redirects, timeouts, size cap, console-only backoff, kill
+  switch.
+- **FR-CF-002**: Token verify with scope probes; unproven scopes are `Unknown`.
+- **FR-CF-003**: Zones, records, accounts, enrichments mapped field by field; malformed answers refused.
+- **FR-CF-004**: Refusals mapped by status and numeric codes only.
+
+### Identifiers and values
+
+- **FR-ID-001**: Value objects validated in the constructor (anchored rules), exact comparison, token redaction.
+
+### Connections and secrets
+
+- **FR-CONN-001**: Add, replace, relabel, remove, recheck, list connections per tenant, under version and cap.
+- **FR-SECRET-001**: AEAD seal bound to tenant + connection; sodium default with env-only keys; DoctrineEncrypt bridge.
+- **FR-SECRET-002**: Key rotation; an unknown key id never marks a connection invalid.
+
+### Zones, records and writes
+
+- **FR-ZONE-001**: Live zone list and details, zone create with account pick, zone delete with the typed name.
+- **FR-REC-001**: Record create / update / delete with capability rules (proxied explicit, priority, TTL, SRV names).
+- **FR-WRITE-001**: Provider call outside any transaction; write-log unit; idempotency key; "already" mappings.
+- **FR-WRITE-002**: Conflicts `CONFLICT_001` / `CONFLICT_002`; per-connection lock for the bookkeeping.
+
+### Access and tenancy
+
+- **FR-ACCESS-001**: Guard first: tenant gate, then the access checker (deny by default); system contexts for the
+  console.
+- **FR-ACCESS-002**: Every lookup by `(tenant, id)` with an exact re-check; a foreign id is "not found".
+
+### Events, audit, storage, console, translations
+
+- **FR-EVENT-001**: Post-commit events with ids and values (TXT hashed); event names.
+- **FR-AUDIT-001**: Audit entries to a sink (PSR-3 default, AuditKit bridge); strict or log failure mode.
+- **FR-STORAGE-001**: Two DBAL tables, read-only mapping (XML / attributes), table prefix, binary key columns.
+- **FR-CONSOLE-001**: Connection, zone, rotation and schema commands; token never an argument.
+- **FR-I18N-001**: Error and settings messages in 10 locales, domain `NowoDnsKitBundle`.
+
+## Success criteria
+
+- **SC-001**: 100 % line coverage of `src/`, PHPStan max, Deptrac and Igor clean.
+- **SC-002**: The canary, isolation, SSRF and race tests pass on SQLite, MySQL 8.4, MariaDB 11.4 and PostgreSQL 17.
+- **SC-003**: No real Cloudflare call and no real token anywhere in the repository or its tests.

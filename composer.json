@@ -1,17 +1,30 @@
 {
     "name": "nowo-tech/dns-kit-bundle",
-    "description": "Symfony bundle to manage DNS zones and records through a provider port (Cloudflare first): multi-tenant connections, encrypted API tokens, post-commit events.",
+    "description": "DNS management for multi-tenant Symfony hosts: per-tenant provider connections with sealed API tokens, a provider-neutral DnsProviderInterface port with a Cloudflare adapter (zones and records CRUD, idempotent writes), SSRF-guarded outbound calls, access / tenant / actor ports, post-commit events with TXT values hashed, and DBAL write units. FrankenPHP worker safe.",
     "type": "symfony-bundle",
     "license": "MIT",
     "keywords": [
+        "php",
         "symfony",
-        "bundle",
+        "symfony-bundle",
         "dns",
         "cloudflare",
         "domains",
         "zones",
-        "multi-tenant"
+        "dns-records",
+        "multi-tenant",
+        "ddd",
+        "hexagonal",
+        "nowo",
+        "frankenphp"
     ],
+    "homepage": "https://github.com/nowo-tech/DnsKitBundle",
+    "support": {
+        "issues": "https://github.com/nowo-tech/DnsKitBundle/issues",
+        "source": "https://github.com/nowo-tech/DnsKitBundle",
+        "docs": "https://github.com/nowo-tech/DnsKitBundle/tree/main/docs",
+        "changelog": "https://github.com/nowo-tech/DnsKitBundle/blob/main/docs/CHANGELOG.md"
+    },
     "authors": [
         {
             "name": "Héctor Franco Aceituno",
@@ -24,21 +37,151 @@
             "homepage": "https://nowo.tech"
         }
     ],
-    "homepage": "https://github.com/nowo-tech/DnsKitBundle",
-    "support": {
-        "issues": "https://github.com/nowo-tech/DnsKitBundle/issues",
-        "source": "https://github.com/nowo-tech/DnsKitBundle",
-        "docs": "https://github.com/nowo-tech/DnsKitBundle/tree/main/docs",
-        "changelog": "https://github.com/nowo-tech/DnsKitBundle/blob/main/docs/CHANGELOG.md"
-    },
     "require": {
-        "php": ">=8.2 <8.6"
+        "php": ">=8.2 <8.7",
+        "ext-intl": "*",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "ext-sodium": "*",
+        "doctrine/dbal": "^3.8.2 || ^4.0",
+        "doctrine/doctrine-bundle": "^2.8 || ^3.0",
+        "doctrine/orm": "^3.7",
+        "doctrine/persistence": "^3.4 || ^4.0",
+        "nowo-tech/outbound-url-guard-bundle": "^1.5",
+        "nowo-tech/transaction-contract": "^1.1",
+        "nowo-tech/transaction-doctrine": "^1.10.1",
+        "psr/clock": "^1.0",
+        "psr/event-dispatcher": "^1.0",
+        "psr/log": "^2.0 || ^3.0",
+        "symfony/clock": "^7.4 || ^8.0",
+        "symfony/config": "^7.4 || ^8.0",
+        "symfony/console": "^7.4 || ^8.0",
+        "symfony/dependency-injection": "^7.4 || ^8.0",
+        "symfony/event-dispatcher": "^7.4 || ^8.0",
+        "symfony/framework-bundle": "^7.4 || ^8.0",
+        "symfony/http-client": "^7.4 || ^8.0",
+        "symfony/http-client-contracts": "^3.5",
+        "symfony/http-kernel": "^7.4 || ^8.0",
+        "symfony/uid": "^7.4 || ^8.0"
+    },
+    "require-dev": {
+        "deptrac/deptrac": "^4.7.2",
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "igor-php/igor-php": "^0.11",
+        "nowo-tech/audit-kit-bundle": "^2.1",
+        "nowo-tech/doctrine-encrypt-bundle": "^2.15",
+        "nowo-tech/instance-settings-bundle": "^1.25",
+        "nowo-tech/phpstan-frankenphp": "^1.4",
+        "phpstan/extension-installer": "^1.4",
+        "phpstan/phpstan": "^2.3",
+        "phpstan/phpstan-phpunit": "^2.0",
+        "phpstan/phpstan-symfony": "^2.0",
+        "phpunit/phpunit": "^11.5",
+        "rector/rector": "^2.8",
+        "symfony/phpunit-bridge": "^7.4 || ^8.0",
+        "symfony/security-bundle": "^7.4 || ^8.0",
+        "symfony/translation": "^7.4 || ^8.0",
+        "symfony/var-dumper": "^7.4 || ^8.0",
+        "symfony/yaml": "^7.4 || ^8.0"
+    },
+    "suggest": {
+        "nowo-tech/doctrine-encrypt-bundle": "Secret box bridge (secrets.box: doctrine_encrypt): seal provider tokens with a DoctrineEncrypt Halite / Defuse profile (^2.15; Beacon)",
+        "nowo-tech/audit-kit-bundle": "Audit sink bridge (audit.auditkit): connection, zone and record writes in the action log (^2.1)",
+        "nowo-tech/instance-settings-bundle": "Serve the runtime settings (timeouts, retries, limits, audit mode) from the database (instance_settings.enabled, ^1.25)",
+        "symfony/security-bundle": "Role-based default access checker (security.*_roles) and the user-identifier actor resolver",
+        "phpunit/phpunit": "Nowo\\DnsKitBundle\\Testing\\DnsProviderContractTestCase for your own provider adapters"
     },
     "autoload": {
         "psr-4": {
             "Nowo\\DnsKitBundle\\": "src/"
         }
     },
+    "autoload-dev": {
+        "psr-4": {
+            "Nowo\\DnsKitBundle\\Tests\\": "tests/"
+        }
+    },
+    "archive": {
+        "exclude": [
+            "/.coderabbit.yaml",
+            "/.cursor",
+            "/.cursorignore",
+            "/.githooks",
+            "/.github",
+            "/.php-cs-fixer.dist.php",
+            "/.scripts",
+            "/.scrutinizer.yml",
+            "/.specify",
+            "/.symfony",
+            "/Dockerfile",
+            "/Makefile",
+            "/demo",
+            "/deptrac.yaml",
+            "/docker-compose.yml",
+            "/docs/images",
+            "/igor.json",
+            "/phpstan.neon.dist",
+            "/phpunit.xml.dist",
+            "/rector.php",
+            "/specs",
+            "/tests"
+        ]
+    },
+    "extra": {
+        "symfony": {
+            "bundle": "Nowo\\DnsKitBundle\\NowoDnsKitBundle"
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "phpstan/extension-installer": true
+        },
+        "platform": {
+            "php": "8.2.0"
+        }
+    },
     "minimum-stability": "stable",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "scripts": {
+        "test": "@php -d memory_limit=512M vendor/bin/phpunit --color=always",
+        "test-coverage": "@php -d memory_limit=512M vendor/bin/phpunit --color=always --coverage-html coverage --coverage-clover coverage.xml --coverage-text",
+        "test-coverage-100": [
+            "@test-coverage",
+            "php .scripts/check-coverage.php coverage.xml --min-percent=100"
+        ],
+        "validate-phpdoc": "php .scripts/complete-public-phpdoc.php",
+        "cs-check": "php-cs-fixer fix --dry-run --diff",
+        "cs-fix": "php-cs-fixer fix",
+        "rector": "rector process",
+        "rector-dry": "rector process --dry-run --no-progress-bar",
+        "phpstan": "phpstan analyse --memory-limit=1G",
+        "update": "composer update --no-interaction",
+        "validate": "composer validate --strict",
+        "qa": [
+            "@cs-check",
+            "@test"
+        ],
+        "igor": "igor-php --no-agent .",
+        "deptrac": [
+            "deptrac analyse --no-progress --fail-on-uncovered --report-uncovered",
+            "deptrac debug:unassigned"
+        ]
+    },
+    "scripts-descriptions": {
+        "test": "Run PHPUnit tests",
+        "test-coverage": "Run PHPUnit tests with code coverage",
+        "test-coverage-100": "Run test-coverage and fail if statement or element coverage is below 100% (REQ-TEST-003)",
+        "validate-phpdoc": "Fail when a class or public method in src/ has no PHPDoc (REQ-CS-001)",
+        "cs-check": "Check code style with PHP-CS-Fixer",
+        "cs-fix": "Fix code style with PHP-CS-Fixer",
+        "rector": "Apply Rector refactoring",
+        "rector-dry": "Run Rector in dry-run mode",
+        "phpstan": "Run PHPStan static analysis",
+        "update": "Update composer.lock (composer update)",
+        "validate": "Validate composer.json (composer validate --strict)",
+        "qa": "Run all quality assurance checks",
+        "igor": "Run Igor FrankenPHP worker-state audit (REQ-CS-008)",
+        "deptrac": "Check the layer dependencies of src/ with Deptrac; fail on violations, uncovered dependencies and unassigned classes (REQ-ARCH-002)"
+    }
 }

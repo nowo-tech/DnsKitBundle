@@ -1,0 +1,11 @@
+# DNS Kit Bundle (docs/CONFIGURATION.md). Deny by default: map roles before anyone can use the services.
+nowo_dns_kit:
+    secrets:
+        # Generate: php -r 'echo json_encode(["k1" => base64_encode(random_bytes(32))]), PHP_EOL;'
+        keys: '%env(json:NOWO_DNS_KIT_KEYS)%'
+        current_key_id: '%env(NOWO_DNS_KIT_CURRENT_KEY_ID)%'
+    security:
+        access_roles: [ROLE_ADMIN]
+        dashboard_roles: []   # View
+        manage_roles: []      # Create / Edit / Delete zones and records
+        settings_roles: []    # Manage connections

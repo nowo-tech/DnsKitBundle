@@ -1,0 +1,31 @@
+---
+description: Global rules for Symfony bundle repository
+alwaysApply: true
+---
+
+Assume this repository is a reusable Symfony bundle: **DnsKitBundle** (`nowo-tech/dns-kit-bundle`).
+DNS management for multi-tenant Symfony hosts: per-tenant provider connections with sealed API tokens, a provider-neutral port with a Cloudflare adapter, idempotent zone and record writes, access / tenant / actor ports and post-commit events with TXT values hashed. 0.1 = port + adapter + connections + services + console + contract test kit; snapshot, refresh and UI in 0.2.
+
+Key rules of this repository:
+- `docs/CONTRACT.md` (contract v0.1 with its answers in `docs/QUESTIONS.md` and the 0.1.0 deviations in section 24) is the design source of truth; `docs/ROADMAP.md` says which slice builds what.
+- Standard Symfony host by default, DDD / hexagonal host opt-in: public ports are interfaces + value objects, no
+  Doctrine / Symfony / HTTP / Console types in them (Deptrac: Domain, Application, Infrastructure, UI,
+  DependencyInjection, Bridge, Testing); the bundle writes its two tables through DBAL and never persists, flushes,
+  clears or resets any EntityManager; provider calls never run inside a transaction; events after the unit, carrying
+  ids and values with TXT hashed.
+- Tokens: sealed (AEAD bound to tenant + connection), never logged, never returned, only `last4` shown; keys env-only;
+  outbound calls only to `https://api.cloudflare.com/client/v4/` through OutboundUrlGuard, no redirects.
+- FrankenPHP worker mode with the kernel kept alive and NOT reset: no request / user / tenant / token data in service
+  properties or statics; no memo.
+- Identifier columns (ids, tenant, provider ids, label key, idempotency key, actors) compare exactly: binary NO PAD on MySQL / MariaDB, PHP `===` re-check; a foreign id is "not found".
+- Never commit anything that looks like a credential (GitGuardian), not even in tests or demos.
+- Keep `specs/001-baseline/code-inventory.md` and the docs in sync with `src/`; 100% coverage (`make test-coverage-100`).
+
+Prefer:
+- minimal, local changes
+- starting with files already open or explicitly mentioned
+- the smallest viable patch first
+- preserving backward compatibility unless explicitly requested otherwise
+
+Do not scan the whole repository unless explicitly required.
+Do not read vendor, cache, generated, build, coverage, lock, or binary files unless strictly needed for the task (for example dependency/release sync).
