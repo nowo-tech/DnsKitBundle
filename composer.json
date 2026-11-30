@@ -1,0 +1,44 @@
+{
+    "name": "nowo-tech/dns-kit-bundle",
+    "description": "Symfony bundle to manage DNS zones and records through a provider port (Cloudflare first): multi-tenant connections, encrypted API tokens, post-commit events.",
+    "type": "symfony-bundle",
+    "license": "MIT",
+    "keywords": [
+        "symfony",
+        "bundle",
+        "dns",
+        "cloudflare",
+        "domains",
+        "zones",
+        "multi-tenant"
+    ],
+    "authors": [
+        {
+            "name": "Héctor Franco Aceituno",
+            "email": "hectorfranco@nowo.tech",
+            "homepage": "https://github.com/HecFranco",
+            "role": "Developer"
+        },
+        {
+            "name": "Nowo.tech",
+            "homepage": "https://nowo.tech"
+        }
+    ],
+    "homepage": "https://github.com/nowo-tech/DnsKitBundle",
+    "support": {
+        "issues": "https://github.com/nowo-tech/DnsKitBundle/issues",
+        "source": "https://github.com/nowo-tech/DnsKitBundle",
+        "docs": "https://github.com/nowo-tech/DnsKitBundle/tree/main/docs",
+        "changelog": "https://github.com/nowo-tech/DnsKitBundle/blob/main/docs/CHANGELOG.md"
+    },
+    "require": {
+        "php": ">=8.2 <8.6"
+    },
+    "autoload": {
+        "psr-4": {
+            "Nowo\\DnsKitBundle\\": "src/"
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
