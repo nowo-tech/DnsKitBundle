@@ -25,7 +25,9 @@
 ## Standard Symfony host
 
 Inject the services (`DnsConnectionServiceInterface`, `DnsZoneServiceInterface`, `DnsRecordServiceInterface`) and the
-resolvers. Never call them inside a database transaction or `#[AsWriteUnit]` (they call Cloudflare; the kit refuses).
+resolvers. Never call them inside a database transaction or `#[AsWriteUnit]`: they call Cloudflare or publish events
+that must follow the commit, and the kit refuses. The default access checker reads the user's roles and **ignores the
+tenant**; a multi-tenant host aliases its own membership-aware checker ([DDD / hexagonal host](#ddd--hexagonal-host)).
 
 ```php
 use Nowo\DnsKitBundle\Domain\Dto\DnsCommandContext;

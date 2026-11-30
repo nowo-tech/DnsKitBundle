@@ -23,7 +23,7 @@ kernel alive and does **not** reset it between requests (REQ-RUNTIME-002).
 | DBAL stores, write runner | connection, table names, transaction-doctrine unit | stateless: each unit re-reads what it changes |
 | Default ports (settings, gate, resolvers, checker, audit sink, publisher) | configuration, token storage reference | stateless: the actor is read on every call |
 | Settings | `DnsKitSettingsProviderInterface::settings()` asked on every use | no memo |
-| `Backoff` | decides `canWait()` from the SAPI **on every call** | never decided at container build (built in the CLI, used in the web) |
+| `Backoff` | `outbound.backoff` (`auto` decides `canWait()` from the SAPI **on every call**) | never decided at container build (built in the CLI, used in the web); `never` for RoadRunner / Swoole / ReactPHP hosts |
 
 There is no memo, no static mutable state and no request-scoped data in a service. `src/Testing` (fake API, contract
 test kit) is excluded from Igor: it is test tooling and stateful by design.

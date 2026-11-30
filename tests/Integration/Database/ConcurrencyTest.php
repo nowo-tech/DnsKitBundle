@@ -175,8 +175,9 @@ final class ConcurrencyTest extends TestCase
     public function aRelabelRacingAnotherEditIsStaleNotLost(): void
     {
         $conn = new ConnectionId($this->a->connect());
+        // A is inside its relabel unit (uncommitted UPDATE under the version).
         $this->a->connection->beginTransaction();
-        $this->a->connections->relabel(Harness::ctx(), $conn, new ConnectionLabel('From A'), 1);
+        $this->a->connection->executeStatement('UPDATE ' . (new TableNames())->connection() . " SET label = 'From A', label_key = 'from a', version = 2 WHERE id = ? AND version = 1", [$conn->value]);
         try {
             $this->b->connections->relabel(Harness::ctx(), $conn, new ConnectionLabel('From B'), 1);
             self::fail('B must wait');

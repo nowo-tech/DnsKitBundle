@@ -31,12 +31,15 @@ use Nowo\DnsKitBundle\Domain\Value\IdempotencyKey;
 use Nowo\DnsKitBundle\Domain\Value\ProviderRecordId;
 use Nowo\DnsKitBundle\Domain\Value\ProviderZoneId;
 use Nowo\TransactionContract\ConcurrencyConflict;
+use Nowo\TransactionContract\TransientFailureKind;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 use Throwable;
 
 use function hash;
 use function json_encode;
+use function max;
 
 use const JSON_THROW_ON_ERROR;
 use const JSON_UNESCAPED_SLASHES;
@@ -48,7 +51,8 @@ use const JSON_UNESCAPED_UNICODE;
  * short units only touch the write log and the connection row.
  *
  * 1. {@see self::begin()}: with an idempotency key, reserve it (unit; a repeat returns the stored outcome without a
- *    provider call, a running one answers `DNS_015`, another request with the same key `DNS_001`).
+ *    provider call, a running one answers `DNS_015`, another request with the same key `DNS_001`; a reservation is
+ *    taken over only after {@see self::staleSeconds()}, longer than any write the settings allow).
  * 2. The caller calls the provider.
  * 3. {@see self::fail()} or {@see self::succeed()}: one unit that locks the connection row (per-connection lock) and
  *    writes the outcome. A lock conflict after the provider succeeded answers `CONFLICT_002` (the provider already
@@ -59,9 +63,14 @@ use const JSON_UNESCAPED_UNICODE;
  */
 final readonly class DnsWriteExecutor
 {
-    /** Seconds after which a pending reservation counts as dead and is taken over (the provider calls of a write
-     * last far less; a takeover is safe because creates and deletes are mapped idempotently). */
-    public const PENDING_STALE_SECONDS = 300;
+    /** Shortest time a pending reservation is kept before another request may take it over. */
+    public const MIN_PENDING_STALE_SECONDS = 300;
+
+    /** Most provider calls one write makes (lookup, write, idempotent re-lookup or emptiness check). */
+    public const MAX_CALLS_PER_WRITE = 3;
+
+    /** Margin added to the longest possible write, seconds. */
+    public const STALE_MARGIN_SECONDS = 60;
 
     /**
      * Wires the ports.
@@ -80,14 +89,15 @@ final readonly class DnsWriteExecutor
     }
 
     /**
-     * Refuses a provider call while a transaction is open on the bundle's connection (rule 9).
+     * Refuses to run while a transaction is open on the bundle's connection: a provider call there would break rule 9,
+     * and an event published there would precede the host's commit (D8, ZFN-L4).
      *
      * @throws LogicException
      */
     public function assertNoTransaction(): void
     {
         if ($this->runner->inTransaction()) {
-            throw new LogicException('The DNS kit does not call a provider inside an open database transaction (REQ-RUNTIME-003 rule 9): call it outside #[AsWriteUnit] and transactions.');
+            throw new LogicException('The DNS kit does not run inside an open database transaction (REQ-RUNTIME-003 rule 9; events follow its own commit): call it outside #[AsWriteUnit] and transactions.');
         }
     }
 
@@ -109,7 +119,7 @@ final readonly class DnsWriteExecutor
             return new WriteTicket($entry, false);
         }
 
-        $stale    = $now->modify('-' . self::PENDING_STALE_SECONDS . ' seconds');
+        $stale    = $now->modify('-' . self::staleSeconds($this->settings->settings()) . ' seconds');
         $existing = $this->runner->write(fn (): ?WriteLogEntry => $this->log->reserve($entry, $stale));
         if ($existing === null) {
             return new WriteTicket($entry, true);
@@ -148,10 +158,8 @@ final readonly class DnsWriteExecutor
                 if (!$ticket->reserved) {
                     // @igor-ignore - a database insert, not a change of the service.
                     $this->log->append($failed);
-                } elseif ($failure->isTransient()) {
-                    $this->log->release($entry);
-                } else {
-                    $this->log->finish($failed);
+                } elseif (!($failure->isTransient() ? $this->log->release($entry) : $this->log->finish($failed))) {
+                    $this->logger?->warning('DNS kit write reservation was taken over by another request.', ['action' => $entry->action->value]);
                 }
             });
         } catch (ConcurrencyConflict) {
@@ -162,6 +170,9 @@ final readonly class DnsWriteExecutor
     /**
      * Records a successful provider call under the per-connection lock. Returns the `CONFLICT_002` conflict to throw
      * once the event is published when the unit could not commit (the provider already changed), else null.
+     *
+     * @throws ConcurrencyConflict `committed: true` when the reservation was taken over by another request (ZFN-L1):
+     *                             that request reports the write, so the caller publishes nothing
      */
     public function succeed(WriteTicket $ticket, ?ProviderZoneId $zone, ?ProviderRecordId $record, ?string $flag, ?RecordType $type = null): ?ConcurrencyConflict
     {
@@ -170,22 +181,41 @@ final readonly class DnsWriteExecutor
 
         try {
             // @igor-ignore - the runner calls the closure once per attempt and keeps nothing; the write log is a DBAL store.
-            $this->runner->write(function () use ($ticket, $entry, $done): void {
+            $kept = $this->runner->write(function () use ($ticket, $entry, $done): bool {
                 $this->connections->lock($entry->tenant, $entry->connection);
                 if ($ticket->reserved) {
-                    $this->log->finish($done);
-                } else {
-                    // @igor-ignore - a database insert, not a change of the service.
-                    $this->log->append($done);
+                    return $this->log->finish($done);
                 }
-            });
+                // @igor-ignore - a database insert, not a change of the service.
+                $this->log->append($done);
 
-            return null;
+                return true;
+            });
         } catch (ConcurrencyConflict $conflict) {
             $this->logger?->warning('DNS kit provider write succeeded but its bookkeeping met a lock conflict (CONFLICT_002).', ['action' => $entry->action->value, 'attempts' => $conflict->attempts]);
 
             return new ConcurrencyConflict($conflict->attempts, $conflict->kind, null, $conflict, true);
         }
+        if (!$kept) {
+            // ZFN-L1: another request took the reservation over and reports this write; no event, no audit entry here.
+            $this->logger?->warning('DNS kit write reservation was taken over by another request (CONFLICT_002).', ['action' => $entry->action->value]);
+
+            throw new ConcurrencyConflict(1, TransientFailureKind::Retryable, null, new RuntimeException('The idempotency reservation was taken over by another request.'), true);
+        }
+
+        return null;
+    }
+
+    /**
+     * How long a pending reservation is kept before another request may take it over (ZFN-L1): at least the longest
+     * write the settings allow (`MAX_CALLS_PER_WRITE` calls, each with every retry at `max_duration` and every wait at
+     * `max_backoff_seconds`) plus a margin, and never less than {@see self::MIN_PENDING_STALE_SECONDS}.
+     */
+    public static function staleSeconds(DnsKitSettings $settings): int
+    {
+        $call = ($settings->retries + 1) * $settings->maxDuration + $settings->retries * $settings->maxBackoffSeconds;
+
+        return max(self::MIN_PENDING_STALE_SECONDS, self::MAX_CALLS_PER_WRITE * $call + self::STALE_MARGIN_SECONDS);
     }
 
     /**

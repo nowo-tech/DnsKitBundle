@@ -10,13 +10,19 @@ use Nowo\DnsKitBundle\Testing\FakeCloudflareApi;
 use Nowo\DnsKitBundle\Tests\Integration\Kernel\KernelTestCase;
 use Nowo\DnsKitBundle\Tests\Support\GrantChecker;
 use Nowo\DnsKitBundle\Tests\Support\Harness;
+use Nowo\DnsKitBundle\Tests\Support\RecordingLogger;
 use Nowo\DnsKitBundle\Tests\Support\Tokens;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
+use function base64_encode;
+use function implode;
+use function json_encode;
 use function preg_match;
+use function print_r;
+use function rawurlencode;
 use function substr;
 
 /**
@@ -81,6 +87,36 @@ final class CommandsTest extends KernelTestCase
         $zones = $this->tester('nowo:dns-kit:zones:list');
         self::assertSame(Command::SUCCESS, $zones->execute(['connection' => $m[1], '--tenant' => 'acme']));
         self::assertStringContainsString('Next page: --cursor=2', $zones->getDisplay());
+    }
+
+    /**
+     * Audit ZFN-I1: the canary read from STDIN, added, then refused by the provider (printed by
+     * `CommandSupport::fail`), never appears in the output, the logs or the exception messages.
+     */
+    #[Test]
+    public function theCanaryNeverLeaksFromTheConsole(): void
+    {
+        $this->boot();
+        $api = $this->service('test.fake_api', FakeCloudflareApi::class);
+        $api->addToken(Tokens::CANARY, [Harness::ACC1]);
+        $out = [];
+        $add = $this->tester('nowo:dns-kit:connection:add', [Tokens::CANARY]);
+        self::assertSame(Command::SUCCESS, $add->execute(['label' => 'Canary', '--tenant' => 'acme'], ['interactive' => false]), $add->getDisplay());
+        $out[] = $add->getDisplay();
+        $api->queue(FakeCloudflareApi::error(401, 9109));
+        $again = $this->tester('nowo:dns-kit:connection:add', [Tokens::CANARY]);
+        self::assertSame(Command::FAILURE, $again->execute(['label' => 'Second', '--tenant' => 'acme'], ['interactive' => false]));
+        self::assertStringContainsString('DNS_', $again->getDisplay());
+        $out[] = $again->getDisplay();
+        $list  = $this->tester('nowo:dns-kit:connection:list');
+        $list->execute(['--tenant' => 'acme']);
+        $out[]    = $list->getDisplay();
+        $out[]    = print_r($this->service('logger', RecordingLogger::class)->records, true);
+        $haystack = implode("\n", $out);
+        foreach ([Tokens::CANARY, base64_encode(Tokens::CANARY), rawurlencode(Tokens::CANARY), (string) json_encode(Tokens::CANARY)] as $form) {
+            self::assertStringNotContainsString($form, $haystack);
+        }
+        self::assertStringContainsString('****' . substr(Tokens::CANARY, -4), $haystack);
     }
 
     #[Test]

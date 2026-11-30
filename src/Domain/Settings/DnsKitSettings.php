@@ -15,8 +15,9 @@ use function preg_match;
 
 /**
  * The kit-wide settings in force for one call (REQ-RUNTIME-004, contract section 15): typed, clamped and validated in
- * the bundle whatever the provider served (rule 9). An invalid or missing value gives the default, except two
- * security controls that fail closed: `outbound.enabled` (off) and `audit.fail_mode` (strict). Tenant tokens are
+ * the bundle whatever the provider served (rule 9). An invalid or missing value gives the default, except three
+ * safeguards that fail closed when invalid: `outbound.enabled` (off), `audit.fail_mode` (strict) and
+ * `zone_delete.require_no_records` (on). Tenant tokens are
  * never settings (F9).
  *
  * {@see self::definitions()} declares every setting (rule 5); `docs/CONFIGURATION.md` repeats the table and a test
@@ -57,7 +58,8 @@ final readonly class DnsKitSettings
     /**
      * Settings from raw values keyed like {@see self::definitions()} (`outbound.timeout`, ...): integers clamped to
      * their range, wrong types replaced by the default, `outbound.enabled` off and `audit.fail_mode` strict when
-     * invalid. Unknown keys are ignored.
+     * invalid, `zone_delete.require_no_records` on when invalid (a deletion guard fails closed, ZFN-L3). Unknown keys
+     * are ignored.
      *
      * @param array<string, mixed> $raw
      */
@@ -79,7 +81,7 @@ final readonly class DnsKitSettings
             self::int($raw, $defs['outbound.retries']),
             self::int($raw, $defs['outbound.max_backoff_seconds']),
             self::int($raw, $defs['limits.max_connections_per_tenant']),
-            self::bool($raw['zone_delete.require_no_records'] ?? false) ?? false,
+            self::bool($raw['zone_delete.require_no_records'] ?? false) ?? true,
             is_string($mode) && in_array($mode, [self::AUDIT_LOG, self::AUDIT_STRICT], true) ? $mode : self::AUDIT_STRICT,
         );
     }
@@ -122,8 +124,9 @@ final readonly class DnsKitSettings
             new SettingDefinition('outbound.retries', $int, 2, false, false, 0, 5, description: 'Retries of a transient failure or a 429 (console and Messenger only; never in a web request).'),
             new SettingDefinition('outbound.max_backoff_seconds', $int, 60, false, false, 0, 300, description: 'Longest wait before a retry, seconds; a longer Retry-After fails at once.'),
             new SettingDefinition('limits.max_connections_per_tenant', $int, 10, false, false, 1, 100, description: 'Connections a tenant may hold.'),
-            new SettingDefinition('zone_delete.require_no_records', SettingDefinition::BOOL, false, false, false, description: 'Refuse to delete a zone that still has managed records.'),
+            new SettingDefinition('zone_delete.require_no_records', SettingDefinition::BOOL, false, false, false, description: 'Refuse to delete a zone that still has records of any type (invalid = on).'),
             new SettingDefinition('audit.fail_mode', SettingDefinition::ENUM, self::AUDIT_LOG, false, false, choices: [self::AUDIT_LOG, self::AUDIT_STRICT], description: 'What an audit failure after a provider write does (invalid = strict).'),
+            new SettingDefinition('outbound.backoff', SettingDefinition::ENUM, 'auto', false, true, choices: ['auto', 'always', 'never'], description: 'When a run may wait and retry: auto (cli SAPI only), always, never (bootstrap; never for RoadRunner / Swoole / ReactPHP hosts).'),
             new SettingDefinition('secrets.keys', SettingDefinition::OTHER, null, true, true, description: 'Sodium root keys: key id => base64 of 32 bytes (environment only).'),
             new SettingDefinition('secrets.current_key_id', SettingDefinition::OTHER, null, true, true, description: 'Key id that seals new tokens (environment only).'),
             new SettingDefinition('secrets.box', SettingDefinition::OTHER, null, false, true, description: 'Service id of a DnsSecretBoxInterface (bootstrap).'),

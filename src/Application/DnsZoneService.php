@@ -6,6 +6,7 @@ namespace Nowo\DnsKitBundle\Application;
 
 use Nowo\DnsKitBundle\Domain\Dto\CreatedZone;
 use Nowo\DnsKitBundle\Domain\Dto\DnsCommandContext;
+use Nowo\DnsKitBundle\Domain\Dto\DnsRecord;
 use Nowo\DnsKitBundle\Domain\Dto\Page;
 use Nowo\DnsKitBundle\Domain\Dto\Zone;
 use Nowo\DnsKitBundle\Domain\Dto\ZoneDeletion;
@@ -156,7 +157,7 @@ final readonly class DnsZoneService implements DnsZoneServiceInterface
             if (!$found->name->equals($deletion->typedName)) {
                 throw new ZoneDeletionNotConfirmedException();
             }
-            if ($this->settings->settings()->requireNoRecords && $provider->listRecords($token, $zone)->items !== []) {
+            if ($this->settings->settings()->requireNoRecords && $this->holdsRecords($provider->listRecords($token, $zone))) {
                 throw new DnsValidationException('zone_not_empty');
             }
 
@@ -179,6 +180,16 @@ final readonly class DnsZoneService implements DnsZoneServiceInterface
         }
 
         return new ZoneWriteResult(DnsAction::ZoneDeleted, $zone, null, null, false, $gone);
+    }
+
+    /**
+     * Whether a zone holds any record (ZFN-L3): the provider's total of every type, not only the managed ones.
+     *
+     * @param Page<DnsRecord> $page the first page, without a type filter
+     */
+    private function holdsRecords(Page $page): bool
+    {
+        return $page->items !== [] || ($page->total ?? 0) > 0;
     }
 
     /**

@@ -24,6 +24,7 @@ use function array_key_exists;
 use function array_keys;
 use function in_array;
 use function preg_match;
+use function sodium_memzero;
 use function str_starts_with;
 use function strlen;
 use function substr;
@@ -141,10 +142,15 @@ final readonly class DoctrineEncryptDnsSecretBox implements DnsSecretBoxInterfac
             throw new DnsSecretUnsealException();
         }
 
+        $plain = substr($payload, strlen($prefix));
+        sodium_memzero($payload);
+
         try {
-            return new DnsApiToken(substr($payload, strlen($prefix)));
+            return new DnsApiToken($plain);
         } catch (DnsKitException) {
             throw new DnsSecretUnsealException();
+        } finally {
+            sodium_memzero($plain);
         }
     }
 

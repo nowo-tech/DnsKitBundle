@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Nowo\DnsKitBundle\Tests\Integration\DependencyInjection;
 
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\DoctrineExtension;
+use InvalidArgumentException;
 use Nowo\DnsKitBundle\Bridge\DoctrineEncrypt\DoctrineEncryptDnsSecretBox;
 use Nowo\DnsKitBundle\Bridge\InstanceSettings\DnsKitSettingsSection;
 use Nowo\DnsKitBundle\Domain\Port\DnsSecretBoxInterface;
+use Nowo\DnsKitBundle\Infrastructure\Cloudflare\Backoff;
+use Nowo\DnsKitBundle\Infrastructure\Secret\SodiumDnsSecretBox;
 use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
 use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\ServiceDefinitions;
 use Nowo\DnsKitBundle\NowoDnsKitBundle;
@@ -44,6 +47,33 @@ final class ServiceDefinitionsTest extends TestCase
         self::assertFalse($container->hasDefinition(DnsKitSettingsSection::class));
     }
 
+    /**
+     * Audit ZFN-I2: `outbound.backoff` fixes who may wait (auto: the SAPI on every call). Audit ZFN-I4: a literal key
+     * map is refused in production.
+     */
+    #[Test]
+    public function theBackoffModeAndTheProductionKeys(): void
+    {
+        foreach (['auto' => null, 'always' => true, 'never' => false] as $mode => $canWait) {
+            $container = new ContainerBuilder();
+            ServiceDefinitions::register($container, $this->config(['outbound' => ['backoff' => $mode]]));
+            self::assertSame($canWait, $container->getDefinition(Backoff::class)->getArgument(0));
+        }
+
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.environment', 'prod');
+        try {
+            ServiceDefinitions::register($container, $this->config([]));
+            self::fail('a literal key map in prod');
+        } catch (InvalidArgumentException $e) {
+            self::assertStringContainsString('%env(json:NOWO_DNS_KIT_KEYS)%', $e->getMessage());
+        }
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.environment', 'prod');
+        ServiceDefinitions::register($container, $this->config(['secrets' => ['keys' => '%env(json:NOWO_DNS_KIT_KEYS)%']]));
+        self::assertTrue($container->hasDefinition(SodiumDnsSecretBox::class));
+    }
+
     #[Test]
     public function theTreeRefusesBadValues(): void
     {
@@ -53,6 +83,7 @@ final class ServiceDefinitionsTest extends TestCase
             ['outbound' => ['timeout' => 0]],
             ['limits' => ['max_connections_per_tenant' => 101]],
             ['unknown' => true],
+            ['outbound' => ['backoff' => 'sometimes']],
         ] as $bad) {
             try {
                 $this->config($bad);

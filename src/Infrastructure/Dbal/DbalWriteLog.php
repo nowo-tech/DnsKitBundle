@@ -72,9 +72,9 @@ final readonly class DbalWriteLog implements DnsWriteLogInterface
     /**
      * {@inheritDoc}
      */
-    public function finish(WriteLogEntry $entry): void
+    public function finish(WriteLogEntry $entry): bool
     {
-        $this->connection->update($this->tables->writeLog(), [
+        return $this->connection->update($this->tables->writeLog(), [
             'provider_zone_id'   => $entry->zoneId?->value,
             'provider_record_id' => $entry->recordId?->value,
             'record_type'        => $entry->recordType?->value,
@@ -82,15 +82,15 @@ final readonly class DbalWriteLog implements DnsWriteLogInterface
             'error_code'         => $entry->errorCode,
             'flag'               => $entry->flag,
             'occurred_at'        => DbalValues::instant($entry->occurredAt),
-        ], ['id' => $entry->id, 'tenant_id' => $entry->tenant->value]);
+        ], ['id' => $entry->id, 'tenant_id' => $entry->tenant->value, 'outcome' => WriteOutcome::Pending->value]) === 1;
     }
 
     /**
      * {@inheritDoc}
      */
-    public function release(WriteLogEntry $entry): void
+    public function release(WriteLogEntry $entry): bool
     {
-        $this->connection->delete($this->tables->writeLog(), ['id' => $entry->id, 'tenant_id' => $entry->tenant->value, 'outcome' => WriteOutcome::Pending->value]);
+        return $this->connection->delete($this->tables->writeLog(), ['id' => $entry->id, 'tenant_id' => $entry->tenant->value, 'outcome' => WriteOutcome::Pending->value]) === 1;
     }
 
     /**

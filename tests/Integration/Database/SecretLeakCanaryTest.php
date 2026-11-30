@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Nowo\DnsKitBundle\Tests\Integration\Database;
 
 use LogicException;
+use Nowo\DnsKitBundle\Bridge\DoctrineEncrypt\DoctrineEncryptDnsSecretBox;
 use Nowo\DnsKitBundle\Domain\Dto\RecordInput;
 use Nowo\DnsKitBundle\Domain\Dto\RecordPatch;
 use Nowo\DnsKitBundle\Domain\Enum\RecordType;
+use Nowo\DnsKitBundle\Domain\Port\DnsSecretBoxInterface;
 use Nowo\DnsKitBundle\Domain\Value\ConnectionLabel;
 use Nowo\DnsKitBundle\Domain\Value\DnsApiToken;
 use Nowo\DnsKitBundle\Domain\Value\RecordContent;
@@ -16,9 +18,11 @@ use Nowo\DnsKitBundle\Domain\Value\Ttl;
 use Nowo\DnsKitBundle\Domain\Value\ZoneName;
 use Nowo\DnsKitBundle\Infrastructure\Dbal\TableNames;
 use Nowo\DnsKitBundle\Testing\FakeCloudflareApi;
+use Nowo\DnsKitBundle\Tests\Support\HaliteRegistry;
 use Nowo\DnsKitBundle\Tests\Support\Harness;
 use Nowo\DnsKitBundle\Tests\Support\TestStrings;
 use Nowo\DnsKitBundle\Tests\Support\Tokens;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -48,15 +52,29 @@ use function var_export;
  * every write, and the failures 401, 403, 429, 500, timeout and malformed body. Afterwards the canary (raw, base64,
  * base64url, URL-encoded, JSON-escaped) appears nowhere: not in logs, events, audit entries, exceptions (message and
  * trace with arguments), database rows other than the sealed column, dumps of the services, nor in any request but
- * its `Authorization` header.
+ * its `Authorization` header. It runs on the sodium box and on the DoctrineEncrypt one (audit ZFN-I1); the console
+ * path is in CommandsTest.
  */
 final class SecretLeakCanaryTest extends TestCase
 {
+    /**
+     * @return iterable<string, array{0: (callable(): DnsSecretBoxInterface)|null}>
+     */
+    public static function boxes(): iterable
+    {
+        yield 'sodium' => [null];
+        yield 'doctrine_encrypt' => [static fn (): DnsSecretBoxInterface => new DoctrineEncryptDnsSecretBox(new HaliteRegistry())];
+    }
+
+    /**
+     * @param (callable(): DnsSecretBoxInterface)|null $box
+     */
     #[Test]
-    public function theCanaryNeverLeaks(): void
+    #[DataProvider('boxes')]
+    public function theCanaryNeverLeaks(?callable $box): void
     {
         ini_set('zend.exception_ignore_args', '0');
-        $h = Harness::fresh();
+        $h = Harness::fresh($box === null ? null : $box());
         $h->api->addToken(Tokens::CANARY, [Harness::ACC1]);
         $canary = new DnsApiToken(Tokens::CANARY);
         $out    = [];

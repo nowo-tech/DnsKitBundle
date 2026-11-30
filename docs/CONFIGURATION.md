@@ -45,6 +45,7 @@ nowo_dns_kit:
             previous: {}            # key id => profile of tokens sealed before a rotation
     outbound:
         enabled: true               # kill switch (env-only security control)
+        backoff: auto               # auto (only the cli SAPI waits and retries) | always | never (bootstrap)
         timeout: 10                 # 1..60 s, idle timeout of one call
         max_duration: 20            # 1..120 s, total duration of one call
         max_response_bytes: 8388608 # 64 KiB .. 64 MiB
@@ -74,13 +75,14 @@ settings never come from a database.
 | Setting | Type | Default | Secret | Source |
 | --- | --- | --- | --- | --- |
 | `outbound.enabled` | bool | `true` | no | **env-only** (security control; an invalid value is off) |
+| `outbound.backoff` | enum auto / always / never | `auto` | no | **env-only** (bootstrap; `never` on RoadRunner / Swoole / ReactPHP) |
 | `outbound.timeout` | int 1..60 | `10` | no | env or DB |
 | `outbound.max_duration` | int 1..120 | `20` | no | env or DB |
 | `outbound.max_response_bytes` | int 65536..67108864 | `8388608` | no | env or DB |
 | `outbound.retries` | int 0..5 | `2` | no | env or DB |
 | `outbound.max_backoff_seconds` | int 0..300 | `60` | no | env or DB |
 | `limits.max_connections_per_tenant` | int 1..100 | `10` | no | env or DB |
-| `zone_delete.require_no_records` | bool | `false` | no | env or DB |
+| `zone_delete.require_no_records` | bool | `false` | no | env or DB (an invalid value is on) |
 | `audit.fail_mode` | enum log / strict | `log` | no | env or DB (an invalid value is `strict`) |
 | `secrets.keys` | map | — | **yes** | **env-only** (root encryption keys) |
 | `secrets.current_key_id` | string | — | **yes** | **env-only** |
@@ -103,7 +105,8 @@ Tenant tokens are **not** settings (contract F9): no environment variable, no se
 
 The kit asks `DnsKitSettingsProviderInterface::settings()` on every use (no compile-time decision on `%env()%`
 values) and clamps every value it receives (`DnsKitSettings::fromArray()`, REQ-RUNTIME-004 rule 9): an integer out of
-range is clamped, a wrong type gives the default, `outbound.enabled` and `audit.fail_mode` fail closed.
+range is clamped, a wrong type gives the default, and the safeguards fail closed: `outbound.enabled` (off),
+`audit.fail_mode` (strict) and `zone_delete.require_no_records` (on).
 
 - Default: `ConfiguredDnsKitSettingsProvider` (this configuration).
 - `instance_settings.enabled: true`: `InstanceSettingsDnsKitSettingsProvider` reads the overridden fields of the
@@ -125,7 +128,9 @@ NOWO_DNS_KIT_KEYS='{"k2026":"…"}'
 NOWO_DNS_KIT_CURRENT_KEY_ID=k2026
 ```
 
-Without keys (and without `secrets.box`) the container build fails: the kit never stores a token it cannot seal.
+Without keys (and without `secrets.box`) the container build fails: the kit never stores a token it cannot seal. In
+the `prod` environment a literal `secrets.keys` map is refused too: only an `%env()%` value is accepted, so the keys
+never sit in the compiled container.
 `secrets.box: doctrine_encrypt` uses the DoctrineEncrypt bridge (an authenticated Halite or Defuse profile).
 
 ### Key rotation
@@ -141,9 +146,10 @@ id and profile in `doctrine_encrypt.previous`, then run the same command.
 
 ## Security
 
-`ConfigurableDnsAccessChecker` (default): the signed-in user must hold one of `access_roles`, then one of the
-permission's roles; the role hierarchy applies; the user must be the context's actor. Every permission list is empty
-by default (nobody). Multi-tenant hosts alias their own checker (`security.access_checker`).
+`ConfigurableDnsAccessChecker` (default): the security token's role names (so an authenticator that narrows the
+roles is respected) must include one of `access_roles`, then one of the permission's roles; the role hierarchy
+applies; the user must be the context's actor. Every permission list is empty by default (nobody). **It ignores the
+tenant**: a multi-tenant host must alias a membership-aware checker (`security.access_checker`).
 
 ## Host ports
 
@@ -162,7 +168,10 @@ by default (nobody). Multi-tenant hosts alias their own checker (`security.acces
 
 REQ-RUNTIME-001: every provider call has an idle timeout (`outbound.timeout`) and a total cap
 (`outbound.max_duration`); retries and their waits happen only in the console (the `cli` SAPI, Messenger consumers
-included) and never exceed `outbound.max_backoff_seconds`. The DNS lookup of OutboundUrlGuard runs in a bounded
+included) and never exceed `outbound.max_backoff_seconds`. **`outbound.backoff`** decides who may wait: `auto` reads
+the SAPI on every call (FrankenPHP and PHP-FPM serve as `frankenphp` / `fpm-fcgi` and never wait); a host that serves
+HTTP from the `cli` SAPI (RoadRunner, Swoole, ReactPHP) must set `never`, or its web requests would sleep and retry;
+`always` is for dedicated workers only. The DNS lookup of OutboundUrlGuard runs in a bounded
 child process (2 s). Write units replay at most three times with short jittered pauses.
 
 ## Rules checked at build time

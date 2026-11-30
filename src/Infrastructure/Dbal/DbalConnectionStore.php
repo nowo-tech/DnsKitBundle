@@ -38,7 +38,9 @@ use function is_string;
  * by key is re-checked byte for byte in PHP (REQ-SEC-006), on top of the binary NO PAD collations of MySQL /
  * MariaDB. The per-tenant cap uses a `slot` column with a unique `(tenant_id, slot)` key: two concurrent adds cannot
  * both take the last slot on any platform (REQ-RUNTIME-003 rule 4). Each insert attempt runs under a savepoint, so a
- * unique violation never aborts the caller's transaction (PostgreSQL). Stateless.
+ * unique violation never aborts the caller's transaction (PostgreSQL). Every change of the status, the scopes or the
+ * check result bumps `version` (ZFN-L2), so a relabel or a re-seal read before it cannot write the old values back.
+ * Stateless.
  */
 final readonly class DbalConnectionStore implements DnsConnectionStoreInterface
 {
@@ -150,7 +152,7 @@ final readonly class DbalConnectionStore implements DnsConnectionStoreInterface
         $status = $check->status === TokenStatus::Active ? ConnectionStatus::Active : ConnectionStatus::Invalid;
 
         return $this->connection->executeStatement(
-            'UPDATE ' . $this->tables->connection() . ' SET token_status = ?, provider_token_id = ?, token_expires_on = ?, scopes = ?, accounts = ?, checked_at = ?, status = ?, updated_at = ?'
+            'UPDATE ' . $this->tables->connection() . ' SET token_status = ?, provider_token_id = ?, token_expires_on = ?, scopes = ?, accounts = ?, checked_at = ?, status = ?, updated_at = ?, version = version + 1'
             . ' WHERE tenant_id = ? AND id = ? AND status <> ? AND (checked_at IS NULL OR checked_at < ?)',
             [
                 $check->status->value, $check->providerTokenId, DbalValues::instant($check->expiresOn), DbalValues::json($this->scopeValues($check->scopes)), DbalValues::json($this->accountValues($check->accounts)),
@@ -165,7 +167,7 @@ final readonly class DbalConnectionStore implements DnsConnectionStoreInterface
     public function markInvalid(TenantRef $tenant, ConnectionId $id, DateTimeImmutable $now): void
     {
         $this->connection->executeStatement(
-            'UPDATE ' . $this->tables->connection() . ' SET status = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND status = ?',
+            'UPDATE ' . $this->tables->connection() . ' SET status = ?, updated_at = ?, version = version + 1 WHERE tenant_id = ? AND id = ? AND status = ?',
             [ConnectionStatus::Invalid->value, DbalValues::instant($now), $tenant->value, $id->value, ConnectionStatus::Active->value],
         );
     }
@@ -181,7 +183,7 @@ final readonly class DbalConnectionStore implements DnsConnectionStoreInterface
         }
         $scopes                = DbalValues::readJson($row['scopes'] ?? null);
         $scopes[$scope->value] = ScopeState::Missing->value;
-        $this->connection->executeStatement('UPDATE ' . $this->tables->connection() . ' SET scopes = ?, updated_at = ? WHERE tenant_id = ? AND id = ?', [DbalValues::json($scopes), DbalValues::instant($now), $tenant->value, $id->value]);
+        $this->connection->executeStatement('UPDATE ' . $this->tables->connection() . ' SET scopes = ?, updated_at = ?, version = version + 1 WHERE tenant_id = ? AND id = ?', [DbalValues::json($scopes), DbalValues::instant($now), $tenant->value, $id->value]);
     }
 
     /**

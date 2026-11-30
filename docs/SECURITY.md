@@ -9,6 +9,7 @@
 - [Secrets & cryptography](#secrets--cryptography)
 - [Logging](#logging)
 - [Dependency and updates](#dependency-and-updates)
+- [Accepted residual risks](#accepted-residual-risks)
 - [Host-side hardening](#host-side-hardening)
 - [Release security checklist (12.4.1)](#release-security-checklist-1241)
 - [Reporting](#reporting)
@@ -98,6 +99,19 @@ created without a logger and is not registered with the profiler's HTTP panel.
 `composer audit` runs in CI on every cell and before each tag; Dependabot groups Composer, GitHub Actions and the demo
 npm packages. The HTTP stack is Symfony HttpClient; the guard is `nowo-tech/outbound-url-guard-bundle`.
 
+## Accepted residual risks
+
+- **TXT fingerprints are unsalted** (`sha256:<hex>`, Q-DNS-6): a low-entropy TXT value (an SPF policy) can be guessed
+  from its fingerprint; verification secrets are long random strings and stay unguessable.
+- **The console `--actor` is free text**: an operator with shell access records any actor id in events and audit
+  entries; shell access is trusted.
+- **`HTTPS_PROXY`**: the kit's HTTP client honours the proxy variables; through a proxy the guard's IP pin does not
+  apply (the proxy resolves), but the host is still the constant `api.cloudflare.com` and TLS is verified end to end.
+  Do not set proxy variables you do not control.
+- **Request bodies in traces**: a record's content (TXT included, never the token) is an argument of the client's
+  frames; error trackers that capture trace arguments see it.
+- **`Testing\FakeCloudflareApi` ships in `src/Testing`** (`@internal`, never registered as a service by the bundle).
+
 ## Host-side hardening
 
 - Keep `NOWO_DNS_KIT_KEYS` in the secret store of your platform; back it up (a lost key makes every token unusable:
@@ -105,6 +119,8 @@ npm packages. The HTTP stack is Symfony HttpClient; the guard is `nowo-tech/outb
 - Do not send exceptions with traces of the kit's frames to external error trackers with argument capture on; the
   token parameters are `#[\SensitiveParameter]`, but configure your tracker to honour it.
 - Give Cloudflare tokens the narrowest permissions ([CLOUDFLARE.md](CLOUDFLARE.md)).
+- Multi-tenant hosts: alias a membership-aware access checker; the default one checks roles, never the tenant.
+- Hosts serving HTTP from the `cli` SAPI (RoadRunner, Swoole, ReactPHP): set `outbound.backoff: never`.
 
 ## Release security checklist (12.4.1)
 

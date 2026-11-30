@@ -35,3 +35,8 @@ Target 0.1.0 (contract v0.1, slice S1, Q-DNS-1..14 as recommended; immediate sec
 - Console: `nowo:dns-kit:connection:{add,check,list,remove}`, `nowo:dns-kit:zones:list`,
   `nowo:dns-kit:secrets:rotate`, `nowo:dns-kit:schema-check`.
 - Demo (Symfony 8.1, FrankenPHP worker, fake Cloudflare API), Flex recipe, 10 locales.
+- Immediate security audit ZFN folded in: the idempotency takeover window follows the settings and a taken-over
+  write answers `CONFLICT_002` without events (L1); status, scope and check updates bump the version (L2);
+  `zone_delete.require_no_records` fails closed and counts records of every type (L3); relabel and remove refuse an
+  open transaction (L4); `outbound.backoff` (`auto` / `always` / `never`); the default checker reads the token's role
+  names; literal `secrets.keys` refused in `prod`; canary extended to the console and the DoctrineEncrypt box.

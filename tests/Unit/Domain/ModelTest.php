@@ -191,7 +191,8 @@ final class ModelTest extends TestCase
         $invalid = DnsKitSettings::fromArray(['outbound.enabled' => 'maybe', 'audit.fail_mode' => 'loud', 'zone_delete.require_no_records' => 'x']);
         self::assertFalse($invalid->outboundEnabled, 'fail closed');
         self::assertSame(DnsKitSettings::AUDIT_STRICT, $invalid->auditFailMode, 'fail closed');
-        self::assertFalse($invalid->requireNoRecords);
+        self::assertTrue($invalid->requireNoRecords, 'a deletion guard fails closed (ZFN-L3)');
+        self::assertFalse(DnsKitSettings::fromArray([])->requireNoRecords);
         self::assertTrue(DnsKitSettings::fromArray(['outbound.enabled' => true, 'zone_delete.require_no_records' => '0'])->outboundEnabled);
         self::assertCount(9, $defaults->toArray());
         foreach (DnsKitSettings::runtimeDefinitions() as $definition) {

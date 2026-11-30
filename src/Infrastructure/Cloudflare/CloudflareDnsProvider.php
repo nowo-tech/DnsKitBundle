@@ -43,6 +43,7 @@ use function array_slice;
 use function count;
 use function in_array;
 use function is_array;
+use function is_int;
 use function is_string;
 use function preg_match;
 
@@ -222,15 +223,17 @@ final readonly class CloudflareDnsProvider implements DnsProviderInterface
             $query['type'] = $type->value;
         }
         $answer  = $this->client->call($token, 'GET', 'zones/' . $this->path($zone->value) . '/dns_records', $query);
+        $rows    = $this->rows($answer->result);
         $records = [];
-        foreach ($this->rows($answer->result) as $row) {
+        foreach ($rows as $row) {
             $record = CloudflareMapper::record($row, $zone);
             if ($record instanceof DnsRecord) {
                 $records[] = $record;
             }
         }
+        $total = $answer->info['total_count'] ?? null;
 
-        return new Page($records, $this->next($page, $answer));
+        return new Page($records, $this->next($page, $answer), is_int($total) ? $total : count($rows));
     }
 
     /**

@@ -42,6 +42,8 @@ use const PHP_URL_QUERY;
  * (code 9109). {@see self::queue()} injects the next answers (429, 5xx, redirects, malformed bodies, timeouts);
  * {@see self::$requests} records method, URL, headers and body of every call. Stateful by design (one instance per
  * test or demo process).
+ *
+ * @internal test double: for tests and demos only, never a production service; outside the BC promise (ZFN-I4)
  */
 final class FakeCloudflareApi
 {

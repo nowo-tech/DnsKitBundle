@@ -118,6 +118,8 @@ final readonly class DnsConnectionService implements DnsConnectionServiceInterfa
     public function relabel(DnsCommandContext $context, ConnectionId $id, ConnectionLabel $label, int $expectedVersion): ConnectionView
     {
         $this->guard->authorize($context, DnsPermission::ManageConnections, new DnsSubjectRef($id));
+        // ZFN-L4: its event and audit entry must follow the commit, so it never runs inside a host transaction (D8).
+        $this->writes->assertNoTransaction();
         $current = $this->access->load($context, $id);
         $this->assertVersion($current, $expectedVersion);
         $updated = $current->withLabel($label, $context->actor, $this->clock->now());
@@ -134,6 +136,8 @@ final readonly class DnsConnectionService implements DnsConnectionServiceInterfa
     public function remove(DnsCommandContext $context, ConnectionId $id, int $expectedVersion): void
     {
         $this->guard->authorize($context, DnsPermission::ManageConnections, new DnsSubjectRef($id));
+        // ZFN-L4: its event and audit entry must follow the commit, so it never runs inside a host transaction (D8).
+        $this->writes->assertNoTransaction();
         $current = $this->access->load($context, $id);
         $this->assertVersion($current, $expectedVersion);
         if (!$this->runner->write(fn (): bool => $this->connections->delete($context->tenant, $id, $expectedVersion))) {

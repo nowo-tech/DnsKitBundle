@@ -23,14 +23,18 @@ interface DnsWriteLogInterface
     public function reserve(WriteLogEntry $entry, DateTimeImmutable $staleBefore): ?WriteLogEntry;
 
     /**
-     * Writes the final state of a reserved entry (matched by tenant and id).
+     * Writes the final state of a reserved entry (matched by tenant, id and the pending outcome).
+     *
+     * @return bool false when the reservation is no longer this entry's (taken over by another request, ZFN-L1)
      */
-    public function finish(WriteLogEntry $entry): void;
+    public function finish(WriteLogEntry $entry): bool;
 
     /**
      * Removes a reserved entry (a transient failure: the key may be used again).
+     *
+     * @return bool false when the reservation is no longer this entry's
      */
-    public function release(WriteLogEntry $entry): void;
+    public function release(WriteLogEntry $entry): bool;
 
     /**
      * Appends an entry without a key.

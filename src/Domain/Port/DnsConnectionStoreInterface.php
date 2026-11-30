@@ -57,18 +57,18 @@ interface DnsConnectionStoreInterface
     public function update(ConnectionRecord $record, int $expectedVersion): bool;
 
     /**
-     * Applies a re-check result when it is newer than the stored one (no version bump: a re-check never conflicts
-     * with an edit form). An Invalid status marks the connection invalid.
+     * Applies a re-check result when it is newer than the stored one and bumps the version (ZFN-L2: an edit read
+     * before it is then stale instead of writing the old status back). An Invalid status marks the connection invalid.
      */
     public function applyCheck(TenantRef $tenant, ConnectionId $id, TokenCheck $check, DateTimeImmutable $now): bool;
 
     /**
-     * Marks a connection invalid (a token that no longer opens or authenticates).
+     * Marks a connection invalid (a token that no longer opens or authenticates) and bumps the version.
      */
     public function markInvalid(TenantRef $tenant, ConnectionId $id, DateTimeImmutable $now): void;
 
     /**
-     * Flips one scope to Missing after the provider refused a write for it (Q-DNS-7).
+     * Flips one scope to Missing after the provider refused a write for it (Q-DNS-7) and bumps the version.
      */
     public function markScopeMissing(TenantRef $tenant, ConnectionId $id, DnsScope $scope, DateTimeImmutable $now): void;
 

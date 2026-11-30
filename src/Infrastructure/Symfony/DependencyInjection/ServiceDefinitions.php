@@ -128,7 +128,12 @@ final class ServiceDefinitions
         self::storage($container, $config['doctrine'], $logger, $clock);
         self::secrets($container, $config['secrets']);
         self::ports($container, $config, $logger);
-        self::cloudflare($container, $config['providers']['cloudflare']['enabled'], $clock);
+        $backoff = $config['outbound']['backoff'] ?? 'auto';
+        self::cloudflare($container, $config['providers']['cloudflare']['enabled'], $clock, match ($backoff) {
+            'always' => true,
+            'never'  => false,
+            default  => null,
+        });
         self::services($container, $logger, $clock);
         self::commands($container);
     }
@@ -145,7 +150,9 @@ final class ServiceDefinitions
         /** @var array{settings_provider: ?string, instance_settings: array{enabled: bool}, audit: array{fail_mode: mixed}, outbound: array<string, mixed>, limits: array{max_connections_per_tenant: mixed}, zone_delete: array{require_no_records: mixed}} $config */
         $values = [];
         foreach ($config['outbound'] as $key => $value) {
-            $values['outbound.' . $key] = $value;
+            if ($key !== 'backoff') {
+                $values['outbound.' . $key] = $value;
+            }
         }
         $values['limits.max_connections_per_tenant'] = $config['limits']['max_connections_per_tenant'];
         $values['zone_delete.require_no_records']    = $config['zone_delete']['require_no_records'];
@@ -212,6 +219,9 @@ final class ServiceDefinitions
     {
         $box = $secrets['box'];
         if ($box === null) {
+            // ZFN-I4: in production the root keys come from the environment only (an %env()% value), never a literal
+            // map that would sit in the compiled container.
+            Requirement::check(!is_array($secrets['keys']) || $secrets['keys'] === [] || !$container->hasParameter('kernel.environment') || $container->getParameter('kernel.environment') !== 'prod', 'nowo_dns_kit.secrets.keys must come from the environment in production (\'%env(json:NOWO_DNS_KIT_KEYS)%\'), never a literal map.');
             Requirement::check($secrets['keys'] !== [] && $secrets['current_key_id'] !== null, 'nowo_dns_kit.secrets needs keys (key id => base64 of 32 bytes, from the environment) and current_key_id, or secrets.box (contract section 7.3: no box, no connection store).');
             $container->setDefinition(SodiumDnsSecretBox::class, (new Definition(SodiumDnsSecretBox::class))->setFactory([SodiumDnsSecretBox::class, 'fromBase64'])->setArguments([$secrets['keys'], $secrets['current_key_id']]));
             $box = SodiumDnsSecretBox::class;
@@ -269,13 +279,13 @@ final class ServiceDefinitions
      * The Cloudflare adapter: its own HTTP client (no logger, not traced by the profiler), OutboundUrlGuard with
      * private addresses never allowed, and the constant base URL.
      */
-    private static function cloudflare(ContainerBuilder $container, bool $enabled, Reference $clock): void
+    private static function cloudflare(ContainerBuilder $container, bool $enabled, Reference $clock, ?bool $canWait): void
     {
         $p = self::P;
         $container->setDefinition($p . 'http_client', (new Definition('Symfony\Contracts\HttpClient\HttpClientInterface'))->setFactory([HttpClient::class, 'create'])->setArguments([[]]));
         $container->setDefinition($p . 'dns_lookup', new Definition(HostnameDnsLookup::class));
         $container->setDefinition($p . 'outbound_guard', new Definition(OutboundUrlGuard::class, [false, true, new Reference($p . 'dns_lookup')]));
-        $container->setDefinition(Backoff::class, new Definition(Backoff::class));
+        $container->setDefinition(Backoff::class, new Definition(Backoff::class, [$canWait, $clock]));
         $container->setDefinition(CloudflareClient::class, new Definition(CloudflareClient::class, [
             new Reference($p . 'http_client'),
             new Reference($p . 'outbound_guard'),

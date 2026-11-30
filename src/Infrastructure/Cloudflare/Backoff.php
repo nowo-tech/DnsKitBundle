@@ -18,7 +18,9 @@ use const PHP_SAPI;
 final readonly class Backoff
 {
     /**
-     * @param bool|null $canWait forces the answer (tests); null reads the SAPI on each call
+     * @param bool|null $canWait forces the answer (`outbound.backoff: always | never`, tests); null (`auto`) reads the
+     *                           SAPI on each call: only `cli` waits. A host that serves HTTP from the `cli` SAPI
+     *                           (RoadRunner, Swoole, ReactPHP) must set `never` (ZFN-I2)
      */
     public function __construct(private ?bool $canWait = null, private ClockInterface $clock = new NativeClock())
     {

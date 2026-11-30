@@ -13,7 +13,8 @@
 
 - **No HTTP under a lock or a transaction** (rule 9): every provider call runs before or after the kit's units; a
   provider call while a transaction is open on the kit's connection is refused with a `LogicException`, so a host
-  cannot wrap it in `#[AsWriteUnit]` by mistake.
+  cannot wrap it in `#[AsWriteUnit]` by mistake. Relabel and remove make no provider call but are refused there too
+  (ZFN-L4): their events and audit entries must follow the commit, and a host transaction could still roll back.
 - **Short DBAL units** (rule 1): `DbalWriteRunner` = transaction-doctrine `WriteUnit` (3 attempts, jitter, replay after
   a deadlock, lock-wait timeout or serialization failure) around `DoctrineTransactionRunner::forConnection()`
   (savepoint-aware nesting, leftover levels rolled back). No entity manager is flushed, cleared or reset (rule 2).
@@ -26,9 +27,10 @@
 | Write path | Provider call | Unit(s) | Control | Conflict answer |
 | --- | --- | --- | --- | --- |
 | Add connection | `verifyToken` **before** the unit | 1 | unique `(tenant_id, label_key)`; per-tenant slot: unique `(tenant_id, slot)`, first free slot, a concurrent taker makes it try the next; each insert attempt under a savepoint | duplicate label `DNS_001`; cap `DNS_012`; lock `CONFLICT_001` |
-| Replace token / relabel | `verifyToken` before (replace) | 1 | `UPDATE … WHERE id AND tenant_id AND version` | 0 rows `DNS_010`; lock `CONFLICT_001` |
-| Remove connection | none | 1 | `DELETE … WHERE id AND tenant_id AND version` | 0 rows `DNS_010` (or `DNS_002` when gone) |
-| Recheck token | `verifyToken` before | 1 | applied only when its `checked_at` is newer (no version bump) | — |
+| Replace token / relabel | `verifyToken` before (replace) | 1 | `UPDATE … WHERE id AND tenant_id AND version`; refused inside an open transaction (ZFN-L4) | 0 rows `DNS_010`; lock `CONFLICT_001` |
+| Remove connection | none | 1 | `DELETE … WHERE id AND tenant_id AND version`; refused inside an open transaction (ZFN-L4) | 0 rows `DNS_010` (or `DNS_002` when gone) |
+| Recheck token | `verifyToken` before | 1 | applied only when its `checked_at` is newer; **bumps the version** (ZFN-L2) | — |
+| Mark invalid / scope missing (after a 401 / 403) | — | 1 | conditional `UPDATE`, **bumps the version** (ZFN-L2): a relabel or re-seal read before it is stale, never writes the old status back | — |
 | Create / delete zone, create / update / delete record | **first, outside any unit** | 0-1 before (idempotency reservation) + 1 after | after: `SELECT … FOR UPDATE` of the connection row (the per-connection lock), then the write-log row | lock after the provider succeeded: `CONFLICT_002` (event still sent with `snapshotSynced: false`) |
 | Failed provider call | — | 1 | write-log row (or the reservation freed for a transient failure); a 401 marks the connection invalid, a 403 flips the scope to Missing | a lock here is logged, the provider failure is thrown |
 | Secret rotation | none | 1 per connection | `UPDATE … WHERE version` | skipped, reported, run again |
@@ -41,8 +43,12 @@
 - the first caller holds the key and calls the provider; its final unit writes `done` or `failed`;
 - a repeat with a `done` key returns the stored ids (`replayed: true`) without calling the provider;
 - a repeat with a `failed` key throws the stored error code again;
-- a repeat while the first call runs answers `DNS_015` (409); a `pending` row older than 300 s is taken over by one
-  conditional update (the first call died; creates and deletes are mapped idempotently below);
+- a repeat while the first call runs answers `DNS_015` (409); a `pending` row is taken over (one conditional update)
+  only after `DnsWriteExecutor::staleSeconds()`: 3 calls × (every retry at `max_duration` + every wait at
+  `max_backoff_seconds`) + 60 s, at least 300 s (600 s with the defaults), so the first call has surely ended;
+- the first caller's final unit updates the reservation only while it still holds it (`id` and `pending`); if it was
+  taken over, the first caller answers `CONFLICT_002` and publishes **no** event and no audit entry (the taker reports
+  the write) — audit ZFN-L1;
 - the same key with another request (another action, connection, zone, record or input) answers `DNS_001`
   (`idempotency_key_reused`);
 - a transient failure (rate limit, provider down, key not loaded) frees the key.
