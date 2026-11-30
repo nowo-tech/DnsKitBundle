@@ -1,6 +1,6 @@
 {
     "name": "nowo-tech/dns-kit-demo-symfony8",
-    "description": "DNS Kit Bundle demo (Symfony 8.1, FrankenPHP worker mode, MySQL 8.4, UiKit + FormKit, fake Cloudflare API)",
+    "description": "DNS Kit Bundle demo (Symfony 8.2, FrankenPHP worker mode, MySQL 8.4, UiKit + FormKit, fake Cloudflare API)",
     "type": "project",
     "license": "MIT",
     "require": {
@@ -11,19 +11,19 @@
         "nowo-tech/dns-kit-bundle": "@dev",
         "nowo-tech/form-kit-bundle": "^2.25.1",
         "nowo-tech/ui-kit-bundle": "^2.74",
-        "symfony/asset": "8.1.*",
-        "symfony/console": "8.1.*",
-        "symfony/dotenv": "8.1.*",
-        "symfony/form": "8.1.*",
-        "symfony/framework-bundle": "8.1.*",
-        "symfony/http-client": "8.1.*",
-        "symfony/runtime": "8.1.*",
-        "symfony/security-bundle": "8.1.*",
-        "symfony/security-csrf": "8.1.*",
-        "symfony/translation": "8.1.*",
-        "symfony/twig-bundle": "8.1.*",
-        "symfony/validator": "8.1.*",
-        "symfony/yaml": "8.1.*",
+        "symfony/asset": "8.2.*",
+        "symfony/console": "8.2.*",
+        "symfony/dotenv": "8.2.*",
+        "symfony/form": "8.2.*",
+        "symfony/framework-bundle": "8.2.*",
+        "symfony/http-client": "8.2.*",
+        "symfony/runtime": "8.2.*",
+        "symfony/security-bundle": "8.2.*",
+        "symfony/security-csrf": "8.2.*",
+        "symfony/translation": "8.2.*",
+        "symfony/twig-bundle": "8.2.*",
+        "symfony/validator": "8.2.*",
+        "symfony/yaml": "8.2.*",
         "twig/extra-bundle": "^3.12",
         "twig/string-extra": "^3.12"
     },
@@ -73,13 +73,13 @@
     "require-dev": {
         "nowo-tech/hot-reload-bundle": "^1.8",
         "nowo-tech/twig-inspector-bundle": "^1.4",
-        "symfony/debug-bundle": "^8.1",
-        "symfony/web-profiler-bundle": "^8.1"
+        "symfony/debug-bundle": "^8.2",
+        "symfony/web-profiler-bundle": "^8.2"
     },
     "extra": {
         "symfony": {
             "allow-contrib": true,
-            "require": "8.1.*"
+            "require": "8.2.*"
         }
     }
 }
