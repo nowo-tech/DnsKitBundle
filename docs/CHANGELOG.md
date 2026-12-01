@@ -7,9 +7,12 @@ All notable changes to this project are documented in this file. The format foll
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[0.2.0] - 2026-12-01](#020---2026-12-01)
 - [[0.1.0] - 2026-11-30](#010---2026-11-30)
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-01
 
 Target 0.2.0 (contract sections 9 and 16, Q-DNS-9, Q-DNS-10, Q-DNS-12; immediate audit of the permissions UI before
 the tag).
@@ -56,7 +59,6 @@ the tag).
   (ZFY-F10); `refreshTenant()` skips a refused or removed connection instead of stopping (ZFY-F10).
 - Requires `twig/extra-bundle` and `twig/string-extra` (REQ-TWIG-004: the kit ships Twig templates).
 - Demo: Symfony 8.2; the demo uses the bundle's pages and the snapshot.
-
 
 ## [0.1.0] - 2026-11-30
 
