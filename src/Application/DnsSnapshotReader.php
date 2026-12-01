@@ -127,9 +127,9 @@ final readonly class DnsSnapshotReader implements DnsSnapshotReaderInterface
      * One page of rows the context may view. Unfiltered: the store's page, its denied rows left out, the store's
      * total. With a narrowing filter (`$exact`): the matches are read in pages of {@see PageRequest::MAX_PER_PAGE} and
      * checked until the requested page plus one more permitted row is found, every match was read, or
-     * {@see self::SEARCH_SCAN} matches were read (ZGE-M1). The total is exact only when every match was read;
-     * otherwise it is a lower bound telling only whether a next page exists (no count of hidden rows, ZGE-L1), and
-     * `truncated` marks a list cut at the cap.
+     * {@see self::SEARCH_SCAN} matches were read (ZGE-M1). The total is exact only when every match was read without
+     * filling the page plus one; otherwise it is a lower bound telling only whether a next page exists (ZGE-L1,
+     * ZGH-L1/L2), and `truncated` marks a list cut at the cap.
      *
      * @template T of ZoneSnapshotView|RecordSnapshotView
      *
@@ -159,12 +159,15 @@ final readonly class DnsSnapshotReader implements DnsSnapshotReaderInterface
             $complete = $scanned >= $found->total;
         } while (!$complete && count($permitted) < $need && $scanned < self::SEARCH_SCAN);
         $items = array_slice($permitted, $page->offset(), $page->perPage);
-        if ($complete) {
+        $more  = count($permitted) >= $need;
+        if (!$more && $complete) {
+            // Read to the end without filling the page: the exact number of permitted rows (ZGH-L2).
             return new SnapshotPage($items, count($permitted), $page);
         }
-        $more = count($permitted) >= $need;
 
-        return new SnapshotPage($items, $page->offset() + count($items) + ($more ? 1 : 0), $page, false, !$more);
+        // A lower bound only, never above the permitted rows really read (ZGH-L1); exactness never depends on hidden
+        // rows: a filled page always says "more", never how many.
+        return new SnapshotPage($items, $more ? $page->offset() + $page->perPage + 1 : count($permitted), $page, false, !$more);
     }
 
     /**

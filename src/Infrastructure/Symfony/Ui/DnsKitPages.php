@@ -206,7 +206,7 @@ final readonly class DnsKitPages
     }
 
     /**
-     * The pagination of a snapshot page.
+     * The pagination of a snapshot page: numbered with "of N" when the total is exact, else previous / next only.
      *
      * @param SnapshotPage<RecordSnapshotView>|SnapshotPage<ZoneSnapshotView> $page
      * @param array<string, int|string> $query
@@ -214,7 +214,10 @@ final readonly class DnsKitPages
      */
     private function pagination(SnapshotPage $page, string $route, array $query, array $routeParams): Pagination
     {
-        return Pagination::fromTotal($page->total, $page->request->page, $page->request->perPage, self::PER_PAGE, 50, $route, $query, $routeParams);
+        $pagination = Pagination::fromTotal($page->total, $page->request->page, $page->request->perPage, self::PER_PAGE, 50, $route, $query, $routeParams);
+
+        // A lower-bound total (a person's narrowed list not read to its end) is never shown as "of N" (ZGH-L1).
+        return $page->exactTotal ? $pagination : $pagination->withoutTotal($page->hasMore());
     }
 
     /**

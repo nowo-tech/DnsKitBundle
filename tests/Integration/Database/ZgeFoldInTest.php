@@ -89,7 +89,8 @@ final class ZgeFoldInTest extends TestCase
         self::assertSame([200, false, true, false], [count($last->items), $last->exactTotal, $last->truncated, $last->hasMore()]);
         self::assertSame(sprintf('h%04d.big.example', DnsSnapshotReader::SEARCH_SCAN - 1), $last->items[199]->name);
         $beyond = $this->h->reader->records(Harness::ctx(), $id, $filter, new PageRequest(DnsSnapshotReader::SEARCH_SCAN / 200 + 1, 200));
-        self::assertSame([0, true], [count($beyond->items), $beyond->truncated]);
+        self::assertSame([0, true, DnsSnapshotReader::SEARCH_SCAN, false], [count($beyond->items), $beyond->truncated, $beyond->total, $beyond->exactTotal], 'never more than the permitted rows read');
+        self::assertSame(DnsSnapshotReader::SEARCH_SCAN, $last->total);
 
         // A list read to its end has an exact total of permitted rows; a system run reads the store's page.
         $txt = $this->h->reader->records(Harness::ctx(), $id, new RecordFilter(RecordType::TXT));
@@ -126,6 +127,16 @@ final class ZgeFoldInTest extends TestCase
         // A filter on a hidden connection lists nothing, like one on an unknown connection.
         self::assertSame(0, $this->h->reader->zones(Harness::ctx(), new ZoneFilter($hidden))->total);
         self::assertSame(0, $this->h->reader->zones(Harness::ctx(), new ZoneFilter(new ConnectionId('0190a000-0000-7000-8000-00000000000f')))->total);
+
+        // A visible object whose write a listener refuses stays "forbidden" (ZGH-L3).
+        $this->h->checker->denies = static fn (DnsSubjectRef $s, DnsPermission $p): bool => $p !== DnsPermission::View && $s->zone?->value === $shop;
+        self::assertCount(1, $this->h->records->listLive(Harness::ctx(), $this->conn, new ProviderZoneId($shop))->items);
+        try {
+            $this->h->records->delete(Harness::ctx(), $this->conn, new ProviderZoneId($shop), new ProviderRecordId($record));
+            self::fail('forbidden');
+        } catch (DnsAccessDeniedException $e) {
+            self::assertSame(DnsAccessDeniedException::PERMISSION, $e->reason);
+        }
 
         // The permission itself refused stays "forbidden".
         $this->h->checker->grants = ['*|*|' . DnsPermission::View->value];

@@ -27,12 +27,13 @@ final readonly class DnsKitGuard
     }
 
     /**
-     * Throws unless the tenant is enabled and the context may use the permission on the subject. A refusal of one
-     * object (the permission itself is granted, the subject is not) answers like an unknown id: "not found" (0.2.1,
-     * audit ZGE-L2), so a hidden connection, zone or record is never told apart from a missing one.
+     * Throws unless the tenant is enabled and the context may use the permission on the subject. A refusal of an
+     * object the person may not even view (the permission itself is granted, `View` on the subject is not) answers
+     * like an unknown id: "not found" (0.2.1, audits ZGE-L2 / ZGH-L3), so a hidden connection, zone or record is never
+     * told apart from a missing one; a refusal of an object the person can view stays "forbidden".
      *
-     * @throws DnsAccessDeniedException `plan` (gate off) or `permission` (the permission itself refused)
-     * @throws DnsNotFoundException the permission is granted but not on this subject
+     * @throws DnsAccessDeniedException `plan` (gate off) or `permission` (the permission refused, the object visible)
+     * @throws DnsNotFoundException the permission is granted but the subject is hidden (no `View` on it)
      */
     public function authorize(DnsCommandContext $context, DnsPermission $permission, ?DnsSubjectRef $subject = null): void
     {
@@ -42,7 +43,8 @@ final readonly class DnsKitGuard
         if ($context->system || $this->checker->isGranted($permission, $context->tenant, $context->actor, $subject)) {
             return;
         }
-        if ($subject instanceof DnsSubjectRef && $this->checker->isGranted($permission, $context->tenant, $context->actor)) {
+        if ($subject instanceof DnsSubjectRef && $this->checker->isGranted($permission, $context->tenant, $context->actor) && !$this->checker->isGranted(DnsPermission::View, $context->tenant, $context->actor, $subject)) {
+            // Hidden: the person may not even view this object, so it answers like an unknown id (ZGE-L2, ZGH-L3).
             throw new DnsNotFoundException();
         }
 

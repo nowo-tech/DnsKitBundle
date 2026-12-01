@@ -219,7 +219,7 @@ nowo_dns_kit:
 
 Put `ui.path_prefix` behind your firewall (`access_control` with `IS_AUTHENTICATED`); the pages deny by default
 through the access checker and its events ([USAGE.md](USAGE.md#pages)). They need `symfony/twig-bundle`,
-`symfony/form`, `symfony/security-csrf` and `nowo-tech/ui-kit-bundle` ^2.74 (`twig/extra-bundle` and
+`symfony/form`, `symfony/security-csrf` and `nowo-tech/ui-kit-bundle` ^2.77 (`twig/extra-bundle` and
 `twig/string-extra` are requirements of the kit); a missing one fails the build with its name, and so does form CSRF
 protection switched off (`framework.csrf_protection`, `framework.form.csrf_protection`).
 

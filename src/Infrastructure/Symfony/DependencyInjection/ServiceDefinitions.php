@@ -504,7 +504,7 @@ final class ServiceDefinitions
             return;
         }
         Requirement::check(class_exists(Environment::class) && interface_exists(FormFactoryInterface::class) && interface_exists(CsrfTokenManagerInterface::class), 'nowo_dns_kit.ui.enabled needs symfony/twig-bundle, symfony/form and symfony/security-csrf.');
-        Requirement::check(class_exists(ListPage::class), 'nowo_dns_kit.ui.enabled needs nowo-tech/ui-kit-bundle ^2.74 (composer require nowo-tech/ui-kit-bundle).');
+        Requirement::check(class_exists(ListPage::class), 'nowo_dns_kit.ui.enabled needs nowo-tech/ui-kit-bundle ^2.77 (composer require nowo-tech/ui-kit-bundle).');
         $container->setDefinition(DnsKitPages::class, new Definition(DnsKitPages::class, [new Reference('router'), $ui['layout']]));
         $container->setDefinition(DnsKitController::class, (new Definition(DnsKitController::class, [
             new Reference(DnsConnectionServiceInterface::class),

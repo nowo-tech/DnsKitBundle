@@ -282,16 +282,19 @@ query (exact totals); zone and record denies are checked on the rows of the retu
 page), so on an unfiltered list such hidden rows still count in `SnapshotPage::$total` and a page may hold fewer rows
 than its size. With a narrowing filter (search, status, expiry, record type) the reader checks the matches first and
 reads them only as far as the requested page needs (0.2.1): `SnapshotPage::$total` then counts only rows the person
-may view, so a total never tells whether a hidden row contains a text. When not every match was read,
-`SnapshotPage::$exactTotal` is false and `total` is a lower bound that only tells whether a next page exists
-(`hasMore()`); paging works up to `DnsSnapshotReader::SEARCH_SCAN` (2000) matches, and past that
+may view, so a total never tells whether a hidden row contains a text. The total is exact only when the read ended
+without filling the page plus one row; otherwise `SnapshotPage::$exactTotal` is false and `total` is a lower bound
+(never above the permitted rows read) that only tells whether a next page exists (`hasMore()`), and the pages show
+previous / next without "of N". Paging works up to `DnsSnapshotReader::SEARCH_SCAN` (2000) matches; past that
 `SnapshotPage::$truncated` is true and the pages show "More than 2000 matches… refine the search or the filters".
-A connection filter on a hidden connection lists nothing, like one on an unknown connection.
+A connection filter on a hidden connection lists nothing, like one on an unknown connection. A filtered page costs
+at most 10 queries and 2000 access checks: hosts may want to rate-limit the filtered list pages.
 
-**Object-level denies are "not found"** (0.2.1): when the person holds the permission but a listener or checker
-refuses it on one connection, zone or record, every service and page answers `DNS_002` / 404, like an unknown id
-(the reader's `zone()` / `records()`, the live lists, the zone and record writes, refresh requests). Only the tenant
-gate (`plan`) and a refused permission as such answer `DNS_003` / 403. The live lists (`DnsZoneServiceInterface::listLive()`,
+**Hidden objects are "not found"** (0.2.1): when the person holds the permission but a listener or checker refuses
+it on a connection, zone or record they may not even view (`View` on that object refused too), every service and page
+answers `DNS_002` / 404, like an unknown id (the reader's `zone()` / `records()`, the live lists, the zone and record
+writes, refresh requests). A refusal on an object the person can view (a listener that blocks only writes) stays
+`DNS_003` / 403, as do the tenant gate (`plan`) and a refused permission as such. The live lists (`DnsZoneServiceInterface::listLive()`,
 `DnsRecordServiceInterface::listLive()`) leave out denied zones and records too; their `Page::$total` is the
 provider's own count. A connection being removed is not listed at all.
 

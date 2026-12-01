@@ -11,13 +11,14 @@
 No configuration key, table or interface method changes.
 
 1. `composer update nowo-tech/dns-kit-bundle`.
-2. **Object-level denies answer 404**: when the person holds the permission but it is refused on one connection,
-   zone or record (a listener or a per-object checker), every service throws `DnsNotFoundException` (`DNS_002`)
-   instead of `DnsAccessDeniedException`: the reader's `zone()` / `records()`, `listLive()`, the zone and record
-   writes, the connection services and refresh requests; the zone page answers 404 instead of 403 (a denied
-   connection's edit page already did). `DnsSnapshotReaderInterface::zones()` with a connection filter on a hidden
-   connection returns an empty page (as for an unknown connection) instead of 403. The tenant gate and a refused
-   permission as such keep answering 403. Adjust any code or test that expected 403 there.
+2. **Hidden objects answer 404**: when the person holds the permission but it is refused on a connection, zone or
+   record they may not even view (`View` on that object refused too, by a listener or a per-object checker), every
+   service throws `DnsNotFoundException` (`DNS_002`) instead of `DnsAccessDeniedException`: the reader's `zone()` /
+   `records()`, `listLive()`, the zone and record writes, the connection services and refresh requests; the zone page
+   answers 404 instead of 403 (a denied connection's edit page already did). `DnsSnapshotReaderInterface::zones()`
+   with a connection filter on a hidden connection returns an empty page (as for an unknown connection) instead of
+   403. A refusal on an object the person can view (for example a listener that blocks only writes), the tenant gate
+   and a refused permission as such keep answering 403. Adjust any code or test that expected 403 for a hidden object.
 3. **Cron for removed connections**: with the snapshot on and no Messenger purge (`refresh.queue: none`, or `auto`
    with no message bus) schedule `bin/console nowo:dns-kit:connection:purge` (every few minutes) or enable the
    Scheduler bridge; until it runs, a removed connection's snapshot stays (hidden) in the database. Its sealed token
@@ -25,14 +26,16 @@ No configuration key, table or interface method changes.
 4. **Run `bin/console nowo:dns-kit:connection:purge` once after updating**: connections already marked `removing` by
    0.2.0 still hold their real sealed token until they are purged (only new removals blank it).
 5. **Narrowed snapshot lists** (search, status, expiry, record type) for a person now count only the rows the person
-   may view and are read only as far as the requested page needs: `SnapshotPage::$exactTotal` false means `total` is
-   a lower bound (use `hasMore()` for "next"), and `SnapshotPage::$truncated` true means the list was cut at
-   `DnsSnapshotReader::SEARCH_SCAN` (2000) matches. Unfiltered lists and system contexts are unchanged. The new
-   `SnapshotPage` constructor arguments are optional. The live lists leave out zones and records the person may not
-   view.
+   may view and are read only as far as the requested page needs: `SnapshotPage::$exactTotal` false means `total` is a
+   lower bound (use `hasMore()` for "next"; the pages then show previous / next without "of N"), and
+   `SnapshotPage::$truncated` true means the list was cut at `DnsSnapshotReader::SEARCH_SCAN` (2000) matches.
+   Unfiltered lists and system contexts are unchanged. The new `SnapshotPage` constructor arguments are optional. The
+   live lists leave out zones and records the person may not view.
 6. **Reserved key id**: `removed` can no longer be a secret-box key id (`secrets.keys`, DoctrineEncrypt `key_id` /
    `previous`); it marks the blanked token of a removed connection. Rename such a key (add it under a new id, run
    `nowo:dns-kit:secrets:rotate`) before updating.
+7. **UiKit**: the pages need `nowo-tech/ui-kit-bundle` ^2.77 (pagination without a total); the package declares a
+   conflict with older versions, so `composer update nowo-tech/dns-kit-bundle nowo-tech/ui-kit-bundle` together.
 
 Deprecations: none.
 

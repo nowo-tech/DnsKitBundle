@@ -149,7 +149,7 @@ never by a cascade.
 | `phpunit/phpunit` | `DnsProviderContractTestCase` for your own adapters |
 | `symfony/messenger` | background refresh (`RefreshDnsConnection`, 0.2.0) |
 | `symfony/scheduler` + `dragonmantank/cron-expression` | the schedule `nowo_dns_kit` (`refresh.scheduler`, 0.2.0) |
-| `nowo-tech/ui-kit-bundle` ^2.74 + `symfony/twig-bundle`, `symfony/form`, `symfony/security-csrf` | the pages (`ui.enabled`, 0.2.0) |
+| `nowo-tech/ui-kit-bundle` ^2.77 + `symfony/twig-bundle`, `symfony/form`, `symfony/security-csrf` | the pages (`ui.enabled`, 0.2.0) |
 
 ## First connection
 

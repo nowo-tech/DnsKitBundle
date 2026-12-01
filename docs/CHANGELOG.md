@@ -26,8 +26,10 @@ Target 0.2.1 (delta audit ZGB of 0.2.0).
 - A narrowed snapshot list (search, status, expiry, record type) counts only the rows the person may view in
   `total`, so a total is no longer an oracle on the content of hidden records (ZGB-L5). It is read only as far as the
   requested page needs (2000 matches at most): `SnapshotPage` gains `exactTotal`, `truncated` and `hasMore()`, the
-  total past the read rows is a lower bound (no count of hidden rows), paging works up to the cap, and the pages say
-  "More than 2000 matches… refine the search" past it (ZGE-M1, ZGE-L1).
+  total is exact only when the read ended without filling the page plus one row, else a lower bound never above the
+  permitted rows read (its exactness never depends on hidden rows), paging works up to the cap with previous / next
+  links (no "of N") when the total is not exact, and the pages say "More than 2000 matches… refine the search" past
+  it (ZGE-M1, ZGE-L1, ZGH-L1, ZGH-L2). The pages need `nowo-tech/ui-kit-bundle` ^2.77 (conflict with older).
 - The scheduled tick sends its refresh requests before it finishes pending removals; a failed request or a purge
   conflict there is logged and never stops the other step (ZGB-L6, ZGE-L3).
 - A run whose connection is found invalid mid-way is recorded as failed (`DNS_004`, lease freed) instead of being
@@ -40,9 +42,10 @@ Target 0.2.1 (delta audit ZGB of 0.2.0).
 
 - Removing a connection with the snapshot on blanks its sealed token in the same unit as the `removing` mark; the
   rotation command skips connections being removed (ZGB-L3).
-- An object-level deny (the permission is held but refused on one connection, zone or record) is "not found"
-  (`DNS_002`, page 404) instead of "forbidden" (403) in every service and page; a zone list filtered on a hidden
-  connection is empty, like one filtered on an unknown connection (ZGB-I2, ZGE-L2).
+- A deny on a connection, zone or record the person may not even view (the permission is held, `View` on the object
+  is refused) is "not found" (`DNS_002`, page 404) instead of "forbidden" (403) in every service and page; a refusal
+  on an object the person can view stays 403; a zone list filtered on a hidden connection is empty, like one
+  filtered on an unknown connection (ZGB-I2, ZGE-L2, ZGH-L3).
 - The key id `removed` is reserved and refused by both secret boxes (ZGE-I3).
 - Docs: a cron for `nowo:dns-kit:connection:purge` is required whenever the purge is not sent through Messenger
   (`refresh.queue: none`, or `auto` with no message bus) (ZGB-L3); a write's follow-up refresh request is skipped for
