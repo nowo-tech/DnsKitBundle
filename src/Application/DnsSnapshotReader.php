@@ -165,9 +165,10 @@ final readonly class DnsSnapshotReader implements DnsSnapshotReaderInterface
             return new SnapshotPage($items, count($permitted), $page);
         }
 
-        // A lower bound only, never above the permitted rows really read (ZGH-L1); exactness never depends on hidden
-        // rows: a filled page always says "more", never how many.
-        return new SnapshotPage($items, $more ? $page->offset() + $page->perPage + 1 : count($permitted), $page, false, !$more);
+        // A lower bound made only of the request and the returned page (ZGH-L1, ZGI): never the number of permitted
+        // rows in the scan window, so a page cut at the cap never tells how many of its matches are hidden; "more"
+        // only says another permitted row was found.
+        return new SnapshotPage($items, $page->offset() + count($items) + ($more ? 1 : 0), $page, false, !$more);
     }
 
     /**

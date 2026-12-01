@@ -26,8 +26,9 @@ Target 0.2.1 (delta audit ZGB of 0.2.0).
 - A narrowed snapshot list (search, status, expiry, record type) counts only the rows the person may view in
   `total`, so a total is no longer an oracle on the content of hidden records (ZGB-L5). It is read only as far as the
   requested page needs (2000 matches at most): `SnapshotPage` gains `exactTotal`, `truncated` and `hasMore()`, the
-  total is exact only when the read ended without filling the page plus one row, else a lower bound never above the
-  permitted rows read (its exactness never depends on hidden rows), paging works up to the cap with previous / next
+  total is exact only when the read ended without filling the page plus one row, else a lower bound made only of the
+  request and the returned page (offset + rows shown + 1 when another permitted row was found; never a count of the
+  rows read, so neither the total nor its exactness depends on hidden rows), paging works up to the cap with previous / next
   links (no "of N") when the total is not exact, and the pages say "More than 2000 matches… refine the search" past
   it (ZGE-M1, ZGE-L1, ZGH-L1, ZGH-L2). The pages need `nowo-tech/ui-kit-bundle` ^2.77 (conflict with older).
 - The scheduled tick sends its refresh requests before it finishes pending removals; a failed request or a purge

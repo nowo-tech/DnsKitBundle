@@ -284,8 +284,8 @@ than its size. With a narrowing filter (search, status, expiry, record type) the
 reads them only as far as the requested page needs (0.2.1): `SnapshotPage::$total` then counts only rows the person
 may view, so a total never tells whether a hidden row contains a text. The total is exact only when the read ended
 without filling the page plus one row; otherwise `SnapshotPage::$exactTotal` is false and `total` is a lower bound
-(never above the permitted rows read) that only tells whether a next page exists (`hasMore()`), and the pages show
-previous / next without "of N". Paging works up to `DnsSnapshotReader::SEARCH_SCAN` (2000) matches; past that
+made only of the request and the returned page (offset + rows shown, + 1 when another permitted row was found)
+that only tells whether a next page exists (`hasMore()`), and the pages show previous / next without "of N". Paging works up to `DnsSnapshotReader::SEARCH_SCAN` (2000) matches; past that
 `SnapshotPage::$truncated` is true and the pages show "More than 2000 matches… refine the search or the filters".
 A connection filter on a hidden connection lists nothing, like one on an unknown connection. A filtered page costs
 at most 10 queries and 2000 access checks: hosts may want to rate-limit the filtered list pages.

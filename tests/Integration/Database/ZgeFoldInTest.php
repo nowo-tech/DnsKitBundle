@@ -12,6 +12,7 @@ use Nowo\DnsKitBundle\Bridge\Scheduler\RefreshAllDnsConnectionsHandler;
 use Nowo\DnsKitBundle\Domain\Dto\Page;
 use Nowo\DnsKitBundle\Domain\Dto\PageRequest;
 use Nowo\DnsKitBundle\Domain\Dto\RecordFilter;
+use Nowo\DnsKitBundle\Domain\Dto\RecordSnapshotView;
 use Nowo\DnsKitBundle\Domain\Dto\RecordWriteResult;
 use Nowo\DnsKitBundle\Domain\Dto\ZoneDeletion;
 use Nowo\DnsKitBundle\Domain\Dto\ZoneFilter;
@@ -37,7 +38,10 @@ use Nowo\DoctrineEncryptBundle\Encryptors\EncryptorRegistryInterface;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
+use function array_map;
+use function array_slice;
 use function count;
+use function explode;
 use function random_bytes;
 use function sprintf;
 
@@ -89,7 +93,7 @@ final class ZgeFoldInTest extends TestCase
         self::assertSame([200, false, true, false], [count($last->items), $last->exactTotal, $last->truncated, $last->hasMore()]);
         self::assertSame(sprintf('h%04d.big.example', DnsSnapshotReader::SEARCH_SCAN - 1), $last->items[199]->name);
         $beyond = $this->h->reader->records(Harness::ctx(), $id, $filter, new PageRequest(DnsSnapshotReader::SEARCH_SCAN / 200 + 1, 200));
-        self::assertSame([0, true, DnsSnapshotReader::SEARCH_SCAN, false], [count($beyond->items), $beyond->truncated, $beyond->total, $beyond->exactTotal], 'never more than the permitted rows read');
+        self::assertSame([0, true, DnsSnapshotReader::SEARCH_SCAN, false], [count($beyond->items), $beyond->truncated, $beyond->total, $beyond->exactTotal], 'offset + rows shown, nothing from the scan window');
         self::assertSame(DnsSnapshotReader::SEARCH_SCAN, $last->total);
 
         // A list read to its end has an exact total of permitted rows; a system run reads the store's page.
@@ -97,6 +101,41 @@ final class ZgeFoldInTest extends TestCase
         self::assertSame([1, true, false], [$txt->total, $txt->exactTotal, $txt->truncated]);
         self::assertSame($matches, $this->h->reader->records(Harness::system(), $id, $filter)->total);
         self::assertSame($matches + 1, $this->h->reader->records(Harness::ctx(), $id)->total, 'unfiltered: the store total');
+    }
+
+    #[Test]
+    public function hiddenMatchesNeverChangeANarrowedPageItsTotalOrHasMore(): void
+    {
+        // Two zones that differ only in their hidden matches: the same visible A records, plus 300 hidden A records
+        // sorted first in the second one.
+        $plain  = $this->h->api->addZone(Harness::ACC1, 'plain.example');
+        $mixed  = $this->h->api->addZone(Harness::ACC1, 'mixed.example');
+        $hidden = [];
+        for ($i = 0; $i < DnsSnapshotReader::SEARCH_SCAN + 100; ++$i) {
+            $this->h->api->addRecord($plain, ['type' => 'A', 'name' => sprintf('h%04d.plain.example', $i), 'content' => '192.0.2.1']);
+            $this->h->api->addRecord($mixed, ['type' => 'A', 'name' => sprintf('h%04d.mixed.example', $i), 'content' => '192.0.2.1']);
+        }
+        for ($i = 0; $i < 300; ++$i) {
+            $hidden[$this->h->api->addRecord($mixed, ['type' => 'A', 'name' => sprintf('a%04d.mixed.example', $i), 'content' => '192.0.2.9'])] = true;
+        }
+        $this->h->refresher->refreshNow(Harness::system(), $this->conn);
+        $ids = [];
+        foreach ($this->h->reader->zones(Harness::ctx())->items as $zone) {
+            $ids[$zone->name->value] = $zone->id;
+        }
+        $this->h->checker->denies = static fn (DnsSubjectRef $s): bool => $s->record instanceof ProviderRecordId && isset($hidden[$s->record->value]);
+        $filter                   = new RecordFilter(RecordType::A);
+        $shape                    = function (string $zone, int $number) use ($ids, $filter): array {
+            $page = $this->h->reader->records(Harness::ctx(), $ids[$zone], $filter, new PageRequest($number, 200));
+
+            return [array_map(static fn (RecordSnapshotView $r): string => explode('.', $r->name)[0], $page->items), $page->total, $page->exactTotal, $page->truncated, $page->hasMore()];
+        };
+
+        // A page that found another permitted row, and a page past the cap: identical whatever the hidden count.
+        foreach ([1, DnsSnapshotReader::SEARCH_SCAN / 200 + 1] as $number) {
+            self::assertSame($shape('plain.example', $number), $shape('mixed.example', $number), 'page ' . $number);
+        }
+        self::assertSame([DnsSnapshotReader::SEARCH_SCAN, false, true, false], array_slice($shape('mixed.example', DnsSnapshotReader::SEARCH_SCAN / 200 + 1), 1), 'at the cap: offset only, never 2000 minus the hidden matches');
     }
 
     #[Test]
