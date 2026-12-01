@@ -53,14 +53,16 @@ use function max;
 /**
  * {@see DnsSnapshotRefresherInterface} (contract sections 9 and 10). One run of one connection:
  *
- * 1. **Lease** (tiny unit): the state row's lease, a new generation, the pending request cleared; held ⇒ skipped.
+ * 1. **Lease** (tiny unit): the connection row locked and still active (ZGB-L2), the state row's lease, a new
+ *    generation, the pending request cleared; held ⇒ skipped.
  * 2. **Fetch** with no transaction and no lock, paced per connection ({@see RefreshPacer}): the zone list (capped by
  *    `limits.max_zones_per_connection`), then zone by zone the enrichments and the records (capped by
  *    `limits.max_records_per_zone`). The lease is extended every {@see self::EXTEND_EVERY} calls; a lost lease stops
  *    the run.
  * 3. **Apply** zone by zone right after its fetch, in short units (the zone, then records in batches of
- *    {@see self::CHUNK}), each unit first checking that the run still holds the lease; a zone written locally after
- *    the fetch began is left alone (a refresh never reverts a newer write).
+ *    {@see self::CHUNK}), each unit first locking the connection row (still active) and checking that the run still
+ *    holds the lease; a zone written locally after the fetch began is left alone (a refresh never reverts a newer
+ *    write).
  * 4. **Sweep** a zone's unseen records once its records were fully fetched, and the connection's unseen zones
  *    (tombstones) once every zone was handled: a failed run never sweeps what it did not finish.
  * 5. **Finish** (status ok, counts) or **fail** (status failed, `DNS_0xx` code, time, detail; the snapshot keeps the
@@ -119,7 +121,8 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
     public function followUp(TenantRef $tenant, ConnectionId $connection): void
     {
         try {
-            // A connection removed meanwhile gets no state row back (ZFY-F9).
+            // A connection that is not active (removing or invalid) gets no request (ZFY-F9); the request unit checks
+            // it again under the row lock (ZGB-L2).
             if ($this->connections->find($tenant, $connection)?->status !== ConnectionStatus::Active) {
                 return;
             }
@@ -230,6 +233,10 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
         $debounce = $now->modify('-' . $this->settings->settings()->debounceSeconds . ' seconds');
         // @igor-ignore - the runner calls the closure once per attempt and keeps nothing.
         $send = $this->runner->write(function () use ($tenant, $connection, $now, $debounce): bool {
+            if (!$this->activeLocked($tenant, $connection)) {
+                // Removed (or no longer active) meanwhile: no state row comes back (ZGB-L2).
+                return false;
+            }
             $this->snapshot->ensureState($tenant, $connection);
 
             return $this->snapshot->request($tenant, $connection, $now, $debounce);
@@ -255,13 +262,20 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
 
         try {
             // @igor-ignore - the runner calls the closure once per attempt and keeps nothing.
-            $generation = $this->runner->write(function () use ($tenant, $id, $holder, $started, $until): ?int {
+            $generation = $this->runner->write(function () use ($tenant, $id, $holder, $started, $until): false|int|null {
+                if (!$this->activeLocked($tenant, $id)) {
+                    // Removed (or no longer active) since it was loaded: no state row comes back (ZGB-L2).
+                    return false;
+                }
                 $this->snapshot->ensureState($tenant, $id);
 
                 return $this->snapshot->lease($tenant, $id, $holder, $started, $until);
             });
         } catch (ConcurrencyConflict) {
             return RefreshReport::skipped($id, RefreshReport::SKIP_RUNNING);
+        }
+        if ($generation === false) {
+            return RefreshReport::skipped($id, RefreshReport::SKIP_CONNECTION);
         }
         if ($generation === null) {
             return RefreshReport::skipped($id, RefreshReport::SKIP_RUNNING);
@@ -286,7 +300,13 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
             if (!$finished) {
                 throw new RefreshLeaseLost();
             }
-        } catch (RefreshLeaseLost) {
+        } catch (RefreshLeaseLost $lost) {
+            if ($lost->connectionGone) {
+                // Removed (or no longer active) during the run: nothing more is written and nothing is sent again.
+                $this->logger?->info('DNS kit refresh stopped: the connection is no longer active.', ['connection' => $id->value]);
+
+                return RefreshReport::skipped($id, RefreshReport::SKIP_CONNECTION);
+            }
             $this->logger?->warning('DNS kit refresh lost its lease to another run.', ['connection' => $id->value]);
             $this->resendIfRequested($tenant, $id, $started);
 
@@ -407,8 +427,8 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
     }
 
     /**
-     * Runs an apply unit that first checks the run still holds the lease (a lost lease throws {@see RefreshLeaseLost}
-     * from inside the unit, which rolls it back).
+     * Runs an apply unit that first locks the connection row and checks it is still active, then that the run still
+     * holds the lease (either failing throws {@see RefreshLeaseLost} from inside the unit, which rolls it back).
      *
      * @template T
      *
@@ -422,6 +442,11 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
     {
         // @igor-ignore - the runner calls the closure once per attempt and keeps nothing.
         return $this->runner->write(function () use ($run, $work): mixed {
+            if (!$this->activeLocked($run->tenant, $run->connection)) {
+                // The connection row is locked first (the order of every write's bookkeeping): a removal commits
+                // before this unit or waits for it, so the purge never runs beside it (ZGB-L2).
+                throw new RefreshLeaseLost(true);
+            }
             if (!$this->snapshot->holdsLease($run->tenant, $run->connection, $run->holder)) {
                 // Thrown inside the unit: it rolls back and is not replayed (not a lock conflict).
                 throw new RefreshLeaseLost();
@@ -429,6 +454,16 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
 
             return $work();
         });
+    }
+
+    /**
+     * Locks the connection row for the rest of the unit and tells whether it is still active (ZGB-L2): a connection
+     * marked `removing` (or invalid) gets no state, lease or snapshot row from a request or a run that loaded it
+     * earlier, so a refresh racing a purge never leaves orphan rows.
+     */
+    private function activeLocked(TenantRef $tenant, ConnectionId $connection): bool
+    {
+        return $this->connections->lock($tenant, $connection) === ConnectionStatus::Active;
     }
 
     /**
@@ -445,6 +480,8 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
         try {
             // @igor-ignore - the runner calls the closure once per attempt and keeps nothing.
             $this->runner->write(function () use ($tenant, $record, $run, $now, $code, $detail, $failure): void {
+                // The connection row first, like every other unit of the run (one lock order, no deadlock).
+                $this->connections->lock($tenant, $record->id);
                 $this->snapshot->failRun($tenant, $record->id, $run->holder, $now, $code, $detail);
                 if ($failure instanceof DnsAuthenticationException) {
                     $this->connections->markInvalid($tenant, $record->id, $now);

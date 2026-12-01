@@ -64,8 +64,16 @@ final readonly class DnsRecordService implements DnsRecordServiceInterface
         $this->guard->authorize($context, DnsPermission::View, new DnsSubjectRef($connection, $zone));
         $record = $this->access->loadActive($context, $connection);
         $this->writes->assertNoTransaction();
+        $page    = $this->providers->get($record->provider)->listRecords($this->access->open($record), $zone, $cursor, $type);
+        $records = [];
+        foreach ($page->items as $item) {
+            // Record-level denies apply to the live list too (ZGB-L4), like the snapshot reader's.
+            if ($this->guard->permits($context, DnsPermission::View, new DnsSubjectRef($connection, $zone, $item->id))) {
+                $records[] = $item;
+            }
+        }
 
-        return $this->providers->get($record->provider)->listRecords($this->access->open($record), $zone, $cursor, $type);
+        return new Page($records, $page->nextCursor, $page->total);
     }
 
     /**

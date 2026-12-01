@@ -24,6 +24,9 @@ final class FlakyRunner implements DnsWriteRunnerInterface
 
     private int $calls = 0;
 
+    /** @var (callable(): void)|null run once before the next write call (then cleared), to interleave another worker */
+    public $beforeNextWrite;
+
     public function __construct(private readonly DnsWriteRunnerInterface $inner)
     {
     }
@@ -39,6 +42,11 @@ final class FlakyRunner implements DnsWriteRunnerInterface
 
     public function write(callable $work): mixed
     {
+        if ($this->beforeNextWrite !== null) {
+            $hook                  = $this->beforeNextWrite;
+            $this->beforeNextWrite = null;
+            $hook();
+        }
         ++$this->calls;
         if (in_array($this->calls, $this->failOn, true)) {
             throw new ConcurrencyConflict(3, TransientFailureKind::Deadlock, 1, new RuntimeException('deadlock'));

@@ -44,7 +44,7 @@ use function substr;
 
 /**
  * The optional pages end to end on the kernel (contract section 16, REQ-UI-002): guest, viewer, manager; CSRF on every
- * POST; 404 on foreign or unknown ids; 403 for a refused permission or a gated tenant; Refresh answers 202; the token
+ * POST; 404 on foreign, unknown or hidden ids; 403 for a refused permission or a gated tenant; Refresh answers 202; the token
  * never appears in a page.
  */
 final class UiPagesTest extends KernelTestCase
@@ -271,7 +271,7 @@ final class UiPagesTest extends KernelTestCase
         self::assertArrayHasKey($secret, $this->api->records($shop), 'nothing was deleted at the provider');
         $hiddenZone = $this->service(DnsSnapshotReaderInterface::class, DnsSnapshotReaderInterface::class)->zones($system, new ZoneFilter($hidden))->items[0];
         $this->client->request('GET', '/dns/zones/' . $hiddenZone->id->value);
-        self::assertSame(403, $this->client->getResponse()->getStatusCode());
+        self::assertSame(404, $this->client->getResponse()->getStatusCode(), 'a hidden connection\'s zone answers like the hidden connection (ZGB-I2)');
 
         // A refused value is a 400 page, not a 500.
         $this->client->request('GET', '/dns/zones?q=' . rawurlencode("bad\xff"));

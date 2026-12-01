@@ -12,6 +12,37 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+Target 0.2.1 (delta audit ZGB of 0.2.0).
+
+### Fixed
+
+- A purge hand-off that fails after a committed removal (transport down, a handler run inline that fails) is logged
+  instead of answering 500; `connection:purge` or the Scheduler bridge finishes the connection (ZGB-L1).
+- A refresh racing a connection removal no longer leaves orphan state, zone or record rows: the request, lease and
+  apply units lock the connection row first and require it active; a run whose connection is removed mid-way stops
+  (skipped, reason `connection`) (ZGB-L2).
+- The live lists (`DnsZoneServiceInterface::listLive()`, `DnsRecordServiceInterface::listLive()`) leave out zones and
+  records the person may not view, like the snapshot reader (ZGB-L4).
+- A narrowed snapshot list (search, status, expiry, record type) counts only the rows the person may view in
+  `total` (the first 1000 matches are checked), so a total is no longer an oracle on the content of hidden records
+  (ZGB-L5).
+- The scheduled tick sends its refresh requests before it finishes pending removals, and a purge conflict there is
+  logged instead of failing the tick (ZGB-L6).
+- The pending-removal loop pages over the raw rows: a malformed row no longer ends it early (ZGB-I1).
+- `nowo:dns-kit:connection:remove` exits 0 with "removed; purge pending" when only the purge after the committed
+  removal meets a lock conflict (ZGB-I3).
+
+### Changed
+
+- Removing a connection with the snapshot on blanks its sealed token in the same unit as the `removing` mark; the
+  rotation command skips connections being removed (ZGB-L3).
+- A zone the person may not view (or whose connection they may not view) is "not found" (`DNS_002`, page 404) instead
+  of "forbidden" (403), like a hidden connection (ZGB-I2).
+- Docs: a cron for `nowo:dns-kit:connection:purge` is required whenever the purge is not sent through Messenger
+  (`refresh.queue: none`, or `auto` with no message bus) (ZGB-L3); a write's follow-up refresh request is skipped for
+  every connection that is not active (removing **or invalid**), which the 0.2.0 entry below described as removing
+  only (ZGB-I5); access-check subjects carry provider zone and record ids (ZGB-I4).
+
 ## [0.2.0] - 2026-12-01
 
 Target 0.2.0 (contract sections 9 and 16, Q-DNS-9, Q-DNS-10, Q-DNS-12; immediate audit of the permissions UI before

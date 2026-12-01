@@ -355,7 +355,7 @@ the dist kit) is the conformance suite for later providers.
 ```php
 interface DnsAccessCheckerInterface
 {
-    /** Deny by default. $subject: connection / zone snapshot / record snapshot ids, for per-object rules. */
+    /** Deny by default. $subject: connection id, provider zone id, provider record id (as far as it goes), for per-object rules. */
     public function isGranted(DnsPermission $permission, TenantRef $tenant, ?ActorRef $actor, ?DnsSubjectRef $subject = null): bool;
 }
 interface DnsTenantGateInterface
@@ -839,6 +839,6 @@ D16, D17 and the 0.2.0 parts of D3, D7 and D9 of section 24 are closed by this s
 | E12 | 16 | FormKit forms, dialogs loaded on demand, e2e per profile | Symfony forms rendered through the host's / UiKit's form theme (FormKit not required); no dialogs (no write dialogs); profiles covered by kernel functional tests (`UiPagesTest`), the demo e2e covers the pages | Fewer required packages for an optional UI; the dialogs arrive with the 0.3.0 writes |
 | E13 | 16 | `#[AsWriteUnit]` on relabel / remove actions | No `#[AsWriteUnit]` in the pages | The services own their units and refuse to run inside a host transaction (D8) |
 | E14 | 16 | Zone detail as a show page | A list page of the zone's records with the zone facts above them | Records need the list's filters and paging |
-| E15 | 8 | Reader methods need `View` | Lists filtered per object (ZFY-F1): connection denies in the zone query, zone and record denies on the page's rows (they still count in `total`) | Exact per-row checks without one check per stored row; a page holds at most 200 rows |
-| E16 | 10 | Remove = mark + chunked delete + row in the call | The call only marks `removing`; the chunked purge runs off the request (Messenger `PurgeDnsConnection`, else `connection:purge` / Scheduler bridge), keyset-paged, refresh state first (ZFY-F4, ZFY-F9) | A large snapshot must never be deleted inside a web request (worker memory, timeouts) |
+| E15 | 8 | Reader methods need `View` | Lists filtered per object (ZFY-F1): connection denies in the zone query, zone and record denies on the page's rows (unfiltered, they still count in `total`). 0.2.1 (ZGB-L5): with a narrowing filter (search, status, expiry, record type) the first 1000 matches are checked and `total` counts the permitted ones only; the live lists filter zones and records per row too (ZGB-L4); a zone the person may not view is not found, 404 (ZGB-I2) | Exact per-row checks without one check per stored row; a page holds at most 200 rows; a total must never reveal whether a hidden row contains a text |
+| E16 | 10 | Remove = mark + chunked delete + row in the call | The call only marks `removing` and blanks the sealed token in the same unit (0.2.1, ZGB-L3); the chunked purge runs off the request (Messenger `PurgeDnsConnection`, else `connection:purge` / Scheduler bridge; a cron is required without a Messenger purge), keyset-paged, refresh state first (ZFY-F4, ZFY-F9); a failed hand-off is logged, never a failed removal (ZGB-L1); every refresh unit locks the connection row and requires it active, so a refresh racing the purge leaves no row behind (ZGB-L2) | A large snapshot must never be deleted inside a web request (worker memory, timeouts); a token must not outlive its removal |
 

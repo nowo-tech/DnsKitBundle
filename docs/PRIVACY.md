@@ -33,8 +33,12 @@ replaced by `sha256:` fingerprints (Q-DNS-6): TXT may hold verification or DKIM 
 
 - Removing a connection deletes its row and its sealed token; its write-log rows (ids only) stay as the trail of the
   writes made.
-- With the snapshot on, removing a connection deletes its snapshot too (in chunks; `nowo:dns-kit:connection:purge`
-  finishes an interrupted removal).
+- With the snapshot on, removing a connection blanks its sealed token at once (same unit as the `removing` mark,
+  0.2.1) and hides it everywhere; its snapshot and row are then deleted in chunks off the request: by the Messenger
+  purge message, else by `nowo:dns-kit:connection:purge` (or the Scheduler bridge). **Without a Messenger purge
+  (`refresh.queue: none`, or `auto` with no message bus) a cron running `nowo:dns-kit:connection:purge` is
+  required**: until it runs, the removed connection's snapshot (zone and record data, no token) stays in the
+  database.
 - Deleted zones stay as tombstones for `snapshot.tombstone_days` (default 30), then `nowo:dns-kit:snapshot:purge`
   deletes them with their records.
 - **Tenant erasure** (account deletion): `bin/console nowo:dns-kit:tenant:erase <tenant> --force` deletes every row

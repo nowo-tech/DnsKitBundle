@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\DnsKitBundle\Application;
 
+use Nowo\DnsKitBundle\Domain\Enum\ConnectionStatus;
 use Nowo\DnsKitBundle\Domain\Exception\DnsSecretKeyUnavailableException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsSecretUnsealException;
 use Nowo\DnsKitBundle\Domain\Port\DnsConnectionStoreInterface;
@@ -47,7 +48,13 @@ final readonly class SecretRotation
         do {
             $page = $this->connections->sealedWithOtherKey($current, $after, $batch);
             foreach ($page as $record) {
-                $after   = $record->id->value;
+                $after = $record->id->value;
+                if ($record->status === ConnectionStatus::Removing) {
+                    // Its token was blanked at removal (ZGB-L3); the purge deletes the row.
+                    ++$counts['skipped'];
+
+                    continue;
+                }
                 $context = new SecretContext($record->tenant, $record->id);
 
                 try {

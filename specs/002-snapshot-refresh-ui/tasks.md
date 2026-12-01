@@ -19,3 +19,7 @@ All done in the 0.2.0 draft PR unless marked otherwise.
 - [x] T008 Docs: CONTRACT (section 25), CONFIGURATION, USAGE, CONCURRENCY, PRIVACY, SECURITY, INSTALLATION, UPGRADING,
       CHANGELOG, ARCHITECTURE; demo pages.
 - [ ] T009 Immediate audit of the permissions UI (contract section 20; owner / auditor, after the PR).
+- [x] T010 0.2.1: delta audit ZGB folded in (purge hand-off guarded, refresh units lock the connection row and
+      require it active, sealed token blanked at removal, live lists filtered per row, exact totals of narrowed lists,
+      scheduled tick refreshes before it purges, raw keyset paging of removals, hidden zone 404, console removal exit 0
+      on a purge conflict); `ZgbFoldInTest`; CONTRACT E15 / E16, UPGRADING "To 0.2.1".

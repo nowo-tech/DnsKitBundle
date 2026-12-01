@@ -2,8 +2,27 @@
 
 ## Table of contents
 
+- [To 0.2.1](#to-021)
 - [To 0.2.0](#to-020)
 - [To 0.1.0](#to-010)
+
+## To 0.2.1
+
+No configuration key, table or interface method changes.
+
+1. `composer update nowo-tech/dns-kit-bundle`.
+2. **Hidden zones answer 404**: `DnsSnapshotReaderInterface::zone()` / `records()` throw `DnsNotFoundException`
+   (`DNS_002`) instead of `DnsAccessDeniedException` when the person may not view the zone or its connection, and the
+   zone page answers 404 instead of 403 (a denied connection's edit page already did). The tenant gate and a refused
+   `View` keep answering 403. Adjust any code or test that expected 403 there.
+3. **Cron for removed connections**: with the snapshot on and no Messenger purge (`refresh.queue: none`, or `auto`
+   with no message bus) schedule `bin/console nowo:dns-kit:connection:purge` (every few minutes) or enable the
+   Scheduler bridge; until it runs, a removed connection's snapshot stays (hidden) in the database. Its sealed token
+   is now blanked at removal.
+4. Narrowed snapshot lists (search, status, expiry, record type) now report in `total` only the rows the person may
+   view; unfiltered lists are unchanged. The live lists leave out zones and records the person may not view.
+
+Deprecations: none.
 
 ## To 0.2.0
 

@@ -195,7 +195,7 @@ Messenger handler. Writes then stamp the snapshot, accept `expectedVersion` and 
 | No Messenger | `refresh.queue: none` (or Messenger absent): requests are recorded; cron `bin/console nowo:dns-kit:refresh --all --requested` every minute or so |
 | Scheduled refresh of every tenant | `refresh.scheduler.enabled: true` (`symfony/scheduler`, `dragonmantank/cron-expression`), consume `scheduler_nowo_dns_kit`; or cron `nowo:dns-kit:refresh --all` |
 | Tombstone purge | cron `nowo:dns-kit:snapshot:purge` daily |
-| Removed connections | Messenger: route `Nowo\DnsKitBundle\Bridge\Messenger\PurgeDnsConnection` to an async transport; without Messenger: cron `nowo:dns-kit:connection:purge` (the Scheduler bridge runs it too) |
+| Removed connections | Messenger: route `Nowo\DnsKitBundle\Bridge\Messenger\PurgeDnsConnection` to an async transport; **without a Messenger purge (`refresh.queue: none`, or `auto` with no message bus) a cron `nowo:dns-kit:connection:purge` is required** (every few minutes; the Scheduler bridge runs it too). The token is blanked at removal; the snapshot waits for the purge |
 
 **Routing (Messenger).** Route `RefreshDnsConnection` and `PurgeDnsConnection` to an **asynchronous** transport: with
 no routing, Messenger handles them synchronously and the refresh would run inside the web request that asked for it.

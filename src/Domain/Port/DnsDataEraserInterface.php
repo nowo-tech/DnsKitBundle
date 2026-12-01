@@ -6,6 +6,7 @@ namespace Nowo\DnsKitBundle\Domain\Port;
 
 use DateTimeImmutable;
 use Nowo\DnsKitBundle\Domain\Value\ConnectionId;
+use Nowo\DnsKitBundle\Domain\Value\SealedSecret;
 use Nowo\DnsKitBundle\Domain\Value\TenantRef;
 
 /**
@@ -16,8 +17,9 @@ use Nowo\DnsKitBundle\Domain\Value\TenantRef;
 interface DnsDataEraserInterface
 {
     /**
-     * Marks the tenant's connection `removing` when its version is `$expectedVersion` (version + 1): it is then "not
-     * found" for every service and its refresh stops.
+     * Marks the tenant's connection `removing` when its version is `$expectedVersion` (version + 1) and blanks its
+     * sealed token in the same statement ({@see SealedSecret::removed()}): it is
+     * then "not found" for every service, its refresh stops and its token is gone before the purge runs.
      */
     public function markRemoving(TenantRef $tenant, ConnectionId $connection, int $expectedVersion, DateTimeImmutable $now): bool;
 
@@ -33,7 +35,8 @@ interface DnsDataEraserInterface
     public function deleteRemoving(TenantRef $tenant, ConnectionId $connection): bool;
 
     /**
-     * Connections of every tenant left in `removing`, by id after `$afterId`.
+     * Connections of every tenant left in `removing`, by id after `$afterId`. Fewer than `$limit` only when none is
+     * left (a malformed row is skipped, never counted as the end).
      *
      * @return list<array{0: TenantRef, 1: ConnectionId}>
      */

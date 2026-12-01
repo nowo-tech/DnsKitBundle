@@ -22,6 +22,9 @@ final class GrantChecker implements DnsAccessCheckerInterface, DnsTenantGateInte
     /** @var list<DnsSubjectRef|null> */
     public array $subjects = [];
 
+    /** @var (callable(DnsSubjectRef): bool)|null per-object rule: true denies the subject */
+    public $denies;
+
     /**
      * @param list<string> $grants
      * @param list<string> $disabled
@@ -33,6 +36,9 @@ final class GrantChecker implements DnsAccessCheckerInterface, DnsTenantGateInte
     public function isGranted(DnsPermission $permission, TenantRef $tenant, ?ActorRef $actor, ?DnsSubjectRef $subject = null): bool
     {
         $this->subjects[] = $subject;
+        if ($subject instanceof DnsSubjectRef && $this->denies !== null && ($this->denies)($subject)) {
+            return false;
+        }
         foreach ([$tenant->value, '*'] as $t) {
             foreach ([$actor->value ?? '-', '*'] as $a) {
                 foreach ([$permission->value, '*'] as $p) {

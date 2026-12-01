@@ -279,8 +279,13 @@ the permission, tenant, actor, subject and the decision so far (`defaultGranted`
 **Lists are filtered per object** with the same chain (`View`): `DnsConnectionServiceInterface::list()` and the
 reader leave out connections, zones and records the person may not view. Connection denies are applied in the zone
 query (exact totals); zone and record denies are checked on the rows of the returned page (at most 200 checks per
-page), so such hidden rows still count in `SnapshotPage::$total` and a page may hold fewer rows than its size. A
-connection being removed is not listed at all.
+page), so on an unfiltered list such hidden rows still count in `SnapshotPage::$total` and a page may hold fewer rows
+than its size. With a narrowing filter (search, status, expiry, record type) the reader checks the matches first (the
+first 1000 at most, `DnsSnapshotReader::SEARCH_SCAN`) and `total` counts only the rows the person may view, so a total
+never tells whether a hidden row contains a text (0.2.1). A zone the person may not view is "not found" (`DNS_002`,
+404), like a hidden connection. The live lists (`DnsZoneServiceInterface::listLive()`,
+`DnsRecordServiceInterface::listLive()`) leave out denied zones and records too; their `Page::$total` is the
+provider's own count. A connection being removed is not listed at all.
 
 ## Console reference
 
@@ -289,7 +294,7 @@ connection being removed is not listed at all.
 | `nowo:dns-kit:connection:add <label> [--provider] [--tenant] [--actor]` | checks and stores a token read from a hidden prompt or the first line of STDIN | 0 / 1 with the code |
 | `nowo:dns-kit:connection:list [--tenant]` | id, label, provider, `****last4`, statuses, version | 0 / 1 |
 | `nowo:dns-kit:connection:check <id> [--tenant]` | re-checks a stored token, prints the scopes | 0 / 1 |
-| `nowo:dns-kit:connection:remove <id> --expected-version=N [--tenant]` | removes a connection | 0 / 1 |
+| `nowo:dns-kit:connection:remove <id> --expected-version=N [--tenant]` | removes a connection (with the snapshot on, purges it at once; a lock conflict on that purge still exits 0 with "purge pending": run `connection:purge`) | 0 / 1 |
 | `nowo:dns-kit:zones:list <connection> [--cursor] [--tenant]` | one page of zones, live | 0 / 1 |
 | `nowo:dns-kit:secrets:rotate [--batch=100]` | re-seals tokens under the current key | 0 / 1 when some were not re-sealed |
 | `nowo:dns-kit:schema-check` | tables and columns in place (the snapshot tables too when enabled) | 0 / 1 |

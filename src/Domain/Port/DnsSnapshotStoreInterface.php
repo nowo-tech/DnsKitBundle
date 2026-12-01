@@ -35,6 +35,8 @@ interface DnsSnapshotStoreInterface
 {
     /**
      * Creates the connection's refresh state row when it is missing (idempotent; a concurrent insert is not an error).
+     * The caller locks the connection row first and calls it only for an active connection (ZGB-L2), so a purged
+     * connection never gets its state back.
      */
     public function ensureState(TenantRef $tenant, ConnectionId $connection): void;
 
