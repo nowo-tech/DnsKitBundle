@@ -1,0 +1,3 @@
+# The DNS kit's pages (0.2.0) under nowo_dns_kit.ui.path_prefix (/dns).
+nowo_dns_kit:
+    resource: '@NowoDnsKitBundle/Resources/config/routes.php'

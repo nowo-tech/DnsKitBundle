@@ -34,6 +34,13 @@
 | Create / delete zone, create / update / delete record | **first, outside any unit** | 0-1 before (idempotency reservation) + 1 after | after: `SELECT … FOR UPDATE` of the connection row (the per-connection lock), then the write-log row | lock after the provider succeeded: `CONFLICT_002` (event still sent with `snapshotSynced: false`) |
 | Failed provider call | — | 1 | write-log row (or the reservation freed for a transient failure); a 401 marks the connection invalid, a 403 flips the scope to Missing | a lock here is logged, the provider failure is thrown |
 | Secret rotation | none | 1 per connection | `UPDATE … WHERE version` | skipped, reported, run again |
+| Snapshot of a write (0.2.0) | — (after the provider call) | in the write's final unit, after the connection lock | upsert / tombstone / delete the row by its unique key; `local_written_at = now`, version + 1; the zone is marked written too | as the write (`CONFLICT_002`) |
+| `expectedVersion` of a zone / record write (0.2.0) | none (checked **before** the provider call) | — | the snapshot row's `version` | `DNS_010`, nothing sent |
+| Remove connection with the snapshot on (0.2.0) | none | 1 (`removing`, version) in the call; then, off the request (Messenger `PurgeDnsConnection`, `connection:purge`, Scheduler bridge): chunks of 500 (refresh state first, then records, zones) + 1 (row) | `removing` hides the connection everywhere; deleting the refresh state first makes a running refresh lose its lease; writes landing meanwhile write no snapshot row | stale `DNS_010`; a purge conflict is retried (Messenger) or left to `connection:purge` |
+| Refresh lease / extend / finish / fail (0.2.0) | — | tiny units | conditional `UPDATE` on `lease_until` / `lease_holder` (insert-or-ignore of the state row under a savepoint) | held ⇒ the run is skipped; a lock on the lease ⇒ skipped |
+| Refresh apply / sweep (0.2.0) | fetched **before**, no transaction | 1 per zone + 1 per 500 records + sweep chunks of 500 | each unit locks the state row and checks the run still holds the lease; upserts by unique keys; a zone with `local_written_at` ≥ the fetch start is left alone (zone row, records, sweep) | lost lease ⇒ the run stops (skipped); a lock ⇒ run `failed` (`CONFLICT_001`) |
+| Request a refresh (0.2.0) | none | 1 tiny | `requested_at` debounce (`refresh.debounce_seconds`); no message while a run holds the lease: the run sends one at its end, whether it succeeded, failed or lost its lease | `CONFLICT_001` |
+| Purges / tenant erase (0.2.0) | none | chunks of 500 | ids selected by keyset paging (`key > last ORDER BY key LIMIT 500`, tenant re-checked in PHP), deleted by id; the removal loop pages by id and never stalls on a row it cannot delete | replayed; a final conflict exits 1 (run again) |
 
 ## Idempotency
 
@@ -65,6 +72,16 @@ delete → success (`alreadyGone`).
   but the bookkeeping could not commit; the event and the audit entry are still sent (`snapshotSynced: false`).
 - Domain conflicts use their own codes (`DNS_007`, `DNS_010`, `DNS_015`) and never the `X-Conflict-Code` header.
 
+## Refresh run (0.2.0)
+
+Contract section 9.2: **lease** (tiny unit; generation + 1; held ⇒ skipped), **fetch** with no transaction and no lock
+(paced at `outbound.max_requests_per_second` per connection, the lease extended every 50 calls), **apply** zone by zone
+(one unit for the zone, one per 500 records, each first checking the lease), **sweep** a zone's unseen records once its
+records were fully fetched and the unseen zones (tombstones) once every zone was handled, **finish** or **fail**. A
+failed run keeps the snapshot as it was plus the chunks already applied (each internally consistent). A refresh never
+reverts a newer write: a zone written locally at or after the fetch start (second precision, the safe side) is left
+to the write's own follow-up refresh. The run's pacer and counters live in a per-run object (worker mode).
+
 ## Race tests
 
 `tests/Integration/Database/ConcurrencyTest.php` (two connections; MySQL 8.4, MariaDB 11.4 and PostgreSQL 17 in the
@@ -79,6 +96,11 @@ CI "Databases" job; skipped on SQLite) asserts the answer, the stored data and t
 | `aProviderWriteUnderAHeldConnectionLockAnswersConflict002` | A holds the connection row lock; B's record create changes the provider once, answers `CONFLICT_002`, the event says `snapshotSynced: false` |
 | `aRelabelRacingAnotherEditIsStaleNotLost` | A relabels uncommitted; B waits, then `DNS_010`; A's label kept |
 
+`SnapshotRacesTest` (same matrix) asserts that a lease being taken by another connection makes a run skip (never two
+runs of one connection) and that a committed removal hides the zones from another worker at once.
+`SnapshotRefreshTest` covers held / expired / lost leases, a failed extension, a write during a run, debounce and
+the follow-up request on SQLite with a sleeper that steps in between provider calls.
+
 `BookkeepingTest` drives the same paths on SQLite with a runner that fails chosen units (every write answers
 `CONFLICT_002`; a conflict while recording a failure keeps the provider failure; a simulated slot race takes the next
 slot).
@@ -86,6 +108,8 @@ slot).
 ## Accepted residual risk
 
 - Two concurrent writes to the **same record** at Cloudflare are serialised only by Cloudflare (last writer wins,
-  contract F7, risk R5); the 0.2.0 snapshot `version` will stop stale forms.
+  contract F7, risk R5); with the snapshot on, `expectedVersion` stops stale forms.
+- Pacing is per run and per connection; parallel runs of different connections that share one Cloudflare user share
+  its rate limit, and the provider's 429 stays the authority (risk R3).
 - A `CONFLICT_002` leaves the write-log row missing for that write; the provider is the source of truth and the event
   says `snapshotSynced: false`.

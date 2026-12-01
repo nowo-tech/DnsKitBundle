@@ -17,6 +17,7 @@ use Nowo\DnsKitBundle\Domain\Dto\TokenCheck;
 use Nowo\DnsKitBundle\Domain\Enum\DnsAction;
 use Nowo\DnsKitBundle\Domain\Enum\DnsScope;
 use Nowo\DnsKitBundle\Domain\Enum\RecordType;
+use Nowo\DnsKitBundle\Domain\Enum\RefreshPhase;
 use Nowo\DnsKitBundle\Domain\Enum\ScopeState;
 use Nowo\DnsKitBundle\Domain\Enum\TokenStatus;
 use Nowo\DnsKitBundle\Domain\Enum\WriteOutcome;
@@ -29,6 +30,8 @@ use Nowo\DnsKitBundle\Domain\Event\DnsEvent;
 use Nowo\DnsKitBundle\Domain\Event\DnsRecordCreated;
 use Nowo\DnsKitBundle\Domain\Event\DnsRecordDeleted;
 use Nowo\DnsKitBundle\Domain\Event\DnsRecordUpdated;
+use Nowo\DnsKitBundle\Domain\Event\DnsSnapshotRefreshed;
+use Nowo\DnsKitBundle\Domain\Event\DnsSnapshotRefreshFailed;
 use Nowo\DnsKitBundle\Domain\Event\DnsZoneCreated;
 use Nowo\DnsKitBundle\Domain\Event\DnsZoneDeleted;
 use Nowo\DnsKitBundle\Domain\Exception\DnsAccessDeniedException;
@@ -164,6 +167,8 @@ final class ModelTest extends TestCase
             new DnsRecordCreated($tenant, $actor, $id, $now, $zone, $rid, RecordType::TXT, $name, $txt, false, true),
             new DnsRecordUpdated($tenant, $actor, $id, $now, $zone, $rid, RecordType::MX, $name, $mx, $mx, ['ttl'], true),
             new DnsRecordDeleted($tenant, $actor, $id, $now, $zone, $rid, RecordType::TXT, $name, $txt, false, true),
+            new DnsSnapshotRefreshed($tenant, null, $id, $now, 3, 40, 2, 1, 0, 1200),
+            new DnsSnapshotRefreshFailed($tenant, null, $id, $now, 'DNS_006', RefreshPhase::Records, true),
         ];
         self::assertSame(DnsKitEvents::all(), array_map(static fn (DnsEvent $e): string => $e::class, $events));
         foreach ($events as $event) {
@@ -176,6 +181,8 @@ final class ModelTest extends TestCase
         self::assertNull($events[3]->actor());
         self::assertSame(['content' => 'mx.example.com', 'content_fingerprint' => null, 'ttl' => 300, 'proxied' => null, 'priority' => 10], $mx->toArray());
         self::assertSame(['zone_read' => 'unknown', 'dns_read' => 'present'], ['zone_read' => 'unknown'] + $events[4]->auditFields()['scopes']);
+        self::assertSame(['action' => 'snapshot_refreshed', 'zone_count' => 3, 'record_count' => 40, 'added' => 2, 'changed' => 1, 'removed' => 0, 'duration_ms' => 1200], $events[10]->auditFields());
+        self::assertSame(['dns.snapshot.refresh_failed', ['action' => 'snapshot_refresh_failed', 'error_code' => 'DNS_006', 'phase' => 'records', 'transient' => true]], [$events[11]->auditKey(), $events[11]->auditFields()]);
     }
 
     #[Test]
@@ -194,7 +201,9 @@ final class ModelTest extends TestCase
         self::assertTrue($invalid->requireNoRecords, 'a deletion guard fails closed (ZFN-L3)');
         self::assertFalse(DnsKitSettings::fromArray([])->requireNoRecords);
         self::assertTrue(DnsKitSettings::fromArray(['outbound.enabled' => true, 'zone_delete.require_no_records' => '0'])->outboundEnabled);
-        self::assertCount(9, $defaults->toArray());
+        self::assertCount(16, $defaults->toArray());
+        $paced = DnsKitSettings::fromArray(['outbound.max_requests_per_second' => 99, 'limits.max_zones_per_connection' => '5', 'limits.max_records_per_zone' => 0, 'snapshot.tombstone_days' => 400, 'snapshot.stale_after_hours' => 'x', 'refresh.debounce_seconds' => '0', 'refresh.lease_seconds' => 10]);
+        self::assertSame([20, 5, 1, 365, 24, 0, 60], [$paced->maxRequestsPerSecond, $paced->maxZonesPerConnection, $paced->maxRecordsPerZone, $paced->tombstoneDays, $paced->staleAfterHours, $paced->debounceSeconds, $paced->leaseSeconds]);
         foreach (DnsKitSettings::runtimeDefinitions() as $definition) {
             self::assertTrue($definition->isRuntime());
             self::assertArrayHasKey($definition->key, $defaults->toArray());

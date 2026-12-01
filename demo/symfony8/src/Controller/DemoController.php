@@ -23,8 +23,8 @@ use function implode;
 
 /**
  * Demo pages: the home (the tenant's connections and, for each one, its zones live from the fake Cloudflare API) and
- * the form login. Bundle 0.1.0 has no UI of its own: the page only calls the kit's application services, with the
- * signed-in user as the actor (the kit's role checker decides; a refusal is shown, never a token).
+ * the form login. The overview calls the kit's application services with the signed-in user as the actor (the kit's
+ * role checker decides; a refusal is shown, never a token); the bundle's own pages (0.2.0) live under /dns.
  */
 final class DemoController extends AbstractController
 {
@@ -70,6 +70,8 @@ final class DemoController extends AbstractController
                 'bin/console nowo:dns-kit:connection:list',
                 'bin/console nowo:dns-kit:zones:list <connection id>',
                 'bin/console nowo:dns-kit:connection:check <connection id>',
+                'bin/console nowo:dns-kit:refresh --all   # make refresh runs the requested ones (--requested)',
+                'bin/console nowo:dns-kit:tenant:erase default   # dry run without --force',
                 'bin/console nowo:dns-kit:schema-check',
             ],
         ]);

@@ -22,11 +22,13 @@ use Nowo\DnsKitBundle\Domain\Exception\DnsKitException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsNotFoundException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsProviderResponseException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsValidationException;
+use Nowo\DnsKitBundle\Domain\Exception\StaleDnsRecordException;
 use Nowo\DnsKitBundle\Domain\Exception\ZoneDeletionNotConfirmedException;
 use Nowo\DnsKitBundle\Domain\Model\ConnectionRecord;
 use Nowo\DnsKitBundle\Domain\Model\WriteLogEntry;
 use Nowo\DnsKitBundle\Domain\Port\DnsKitSettingsProviderInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsProviderInterface;
+use Nowo\DnsKitBundle\Domain\Port\DnsSnapshotStoreInterface;
 use Nowo\DnsKitBundle\Domain\Value\ConnectionId;
 use Nowo\DnsKitBundle\Domain\Value\DnsApiToken;
 use Nowo\DnsKitBundle\Domain\Value\DnsSubjectRef;
@@ -55,6 +57,8 @@ final readonly class DnsZoneService implements DnsZoneServiceInterface
         private DnsWriteExecutor $writes,
         private DnsKitSettingsProviderInterface $settings,
         private ClockInterface $clock,
+        private ?DnsSnapshotStoreInterface $snapshot = null,
+        private ?DnsSnapshotRefresher $refresher = null,
     ) {
     }
 
@@ -122,8 +126,11 @@ final readonly class DnsZoneService implements DnsZoneServiceInterface
             throw $e;
         }
 
-        $conflict = $this->writes->succeed($ticket, $created->zone->id, null, $already ? WriteLogEntry::ALREADY_EXISTED : null);
+        $snapshot = $this->snapshot;
+        // @igor-ignore - a DBAL store write inside the unit (one call per attempt), not a change of the service.
+        $conflict = $this->writes->succeed($ticket, $created->zone->id, null, $already ? WriteLogEntry::ALREADY_EXISTED : null, null, $snapshot instanceof DnsSnapshotStoreInterface ? fn () => $snapshot->writeZone($context->tenant, $connection, $created->zone, $this->clock->now()) : null);
         $this->writes->publish(new DnsZoneCreated($context->tenant, $context->actor, $connection, $this->clock->now(), $created->zone->id, $created->zone->name, $created->nameServers, $already, !$conflict instanceof ConcurrencyConflict));
+        $this->refresher?->followUp($context->tenant, $connection);
         if ($conflict instanceof ConcurrencyConflict) {
             throw $conflict;
         }
@@ -137,10 +144,15 @@ final readonly class DnsZoneService implements DnsZoneServiceInterface
     public function delete(DnsCommandContext $context, ConnectionId $connection, ProviderZoneId $zone, ZoneDeletion $deletion, ?int $expectedVersion = null): ZoneWriteResult
     {
         $this->guard->authorize($context, DnsPermission::Delete, new DnsSubjectRef($connection, $zone));
-        if ($expectedVersion !== null) {
+        $snapshot = $this->snapshot;
+        if ($expectedVersion !== null && !$snapshot instanceof DnsSnapshotStoreInterface) {
             throw new DnsValidationException('expected_version_unsupported');
         }
         $record = $this->access->loadActive($context, $connection);
+        if ($expectedVersion !== null && $snapshot?->zoneVersion($context->tenant, $connection, $zone) !== $expectedVersion) {
+            // A stale form (contract section 10): refused before any provider call.
+            throw new StaleDnsRecordException();
+        }
         $this->writes->assertNoTransaction();
         $provider = $this->providers->get($record->provider);
         $token    = $this->access->open($record);
@@ -173,8 +185,13 @@ final readonly class DnsZoneService implements DnsZoneServiceInterface
             throw $e;
         }
 
-        $conflict = $this->writes->succeed($ticket, $zone, null, $gone ? WriteLogEntry::ALREADY_GONE : null);
-        $this->writes->publish(new DnsZoneDeleted($context->tenant, $context->actor, $connection, $this->clock->now(), $zone, $found->name, null, $gone, !$conflict instanceof ConcurrencyConflict));
+        $count = null;
+        // @igor-ignore - the executor calls the closure inside one unit and keeps nothing.
+        $conflict = $this->writes->succeed($ticket, $zone, null, $gone ? WriteLogEntry::ALREADY_GONE : null, null, $snapshot instanceof DnsSnapshotStoreInterface ? function () use ($snapshot, $context, $connection, $zone, &$count): void {
+            $count = $snapshot->tombstoneZone($context->tenant, $connection, $zone, $this->clock->now());
+        } : null);
+        $this->writes->publish(new DnsZoneDeleted($context->tenant, $context->actor, $connection, $this->clock->now(), $zone, $found->name, $count, $gone, !$conflict instanceof ConcurrencyConflict));
+        $this->refresher?->followUp($context->tenant, $connection);
         if ($conflict instanceof ConcurrencyConflict) {
             throw $conflict;
         }

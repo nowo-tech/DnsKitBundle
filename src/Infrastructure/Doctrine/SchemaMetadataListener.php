@@ -20,13 +20,14 @@ use function str_starts_with;
  */
 final readonly class SchemaMetadataListener
 {
-    /** Namespace of the bundle's entities. */
-    private const ENTITY_NAMESPACE = 'Nowo\\DnsKitBundle\\Infrastructure\\Doctrine\\Entity\\';
+    /** Namespace of the bundle's entities (`Entity\` and, from 0.2.0, `SnapshotEntity\`). */
+    private const ENTITY_NAMESPACE = 'Nowo\\DnsKitBundle\\Infrastructure\\Doctrine\\';
 
     /** Exact-key columns (by field name). */
     private const EXACT_FIELDS = [
         'id', 'tenantId', 'provider', 'labelKey', 'tokenKeyId', 'providerTokenId', 'tokenStatus', 'status', 'createdBy', 'updatedBy',
         'connectionId', 'action', 'providerZoneId', 'providerRecordId', 'recordType', 'idempotencyKey', 'requestHash', 'outcome', 'errorCode', 'flag', 'actorId',
+        'zoneSnapshotId', 'nameKey', 'accountId', 'leaseHolder', 'lastErrorCode',
     ];
 
     /**

@@ -54,7 +54,8 @@ mapping listener, so `ORG-1` never matches `org-1` or `ORG-1 ` (REQ-SEC-006).
 
 ## Create the tables
 
-The kit ships no migrations. Its two tables are mapped read-only, so your usual tool sees them:
+The kit ships no migrations (house pattern: the tables are mapped read-only, so your own migrations tool owns them
+on MySQL, MariaDB, PostgreSQL and SQLite alike). Your usual tool sees them:
 
 ```bash
 bin/console doctrine:migrations:diff      # Doctrine Migrations
@@ -92,7 +93,50 @@ CREATE UNIQUE INDEX nowo_dns_write_log_tenant_key ON nowo_dns_write_log (tenant_
 ```
 
 No foreign key to host tables; the write log has no foreign key to the connection (it outlives a removed connection:
-ids and codes only). The 0.2.0 snapshot adds three tables ([ROADMAP.md](ROADMAP.md)).
+ids and codes only).
+
+### Snapshot tables (0.2.0, `snapshot.enabled: true`)
+
+Mapped only when the snapshot is enabled (mapping `NowoDnsKitBundleSnapshot`), so hosts that do not use it get no new
+table. Same platform notes as above (binary NO PAD key columns on MySQL / MariaDB; `BOOLEAN` is `TINYINT(1)` there
+and `BOOLEAN` on PostgreSQL):
+
+```sql
+CREATE TABLE nowo_dns_zone_snapshot (id VARCHAR(36) NOT NULL, tenant_id VARCHAR(128) NOT NULL, connection_id VARCHAR(36) NOT NULL,
+  provider_zone_id VARCHAR(64) NOT NULL, name VARCHAR(253) NOT NULL, name_key VARCHAR(253) NOT NULL, status VARCHAR(16) NOT NULL,
+  paused BOOLEAN NOT NULL, zone_type VARCHAR(16) NOT NULL, plan_name VARCHAR(64) DEFAULT NULL, name_servers CLOB NOT NULL,
+  original_name_servers CLOB NOT NULL, original_registrar VARCHAR(128) DEFAULT NULL, account_id VARCHAR(64) NOT NULL,
+  account_name VARCHAR(128) DEFAULT NULL, ssl_mode VARCHAR(16) DEFAULT NULL, registrar_expires_on DATETIME DEFAULT NULL,
+  gaps CLOB NOT NULL, record_count INTEGER NOT NULL, provider_created_on DATETIME DEFAULT NULL,
+  provider_modified_on DATETIME DEFAULT NULL, activated_on DATETIME DEFAULT NULL, local_written_at DATETIME DEFAULT NULL,
+  seen_generation BIGINT NOT NULL, deleted_at DATETIME DEFAULT NULL, version INTEGER NOT NULL, PRIMARY KEY (id));
+CREATE INDEX nowo_dns_zone_snapshot_tenant_name ON nowo_dns_zone_snapshot (tenant_id, name_key);
+CREATE INDEX nowo_dns_zone_snapshot_tenant_status ON nowo_dns_zone_snapshot (tenant_id, status);
+CREATE INDEX nowo_dns_zone_snapshot_tenant_expires ON nowo_dns_zone_snapshot (tenant_id, registrar_expires_on);
+CREATE INDEX nowo_dns_zone_snapshot_deleted ON nowo_dns_zone_snapshot (deleted_at);
+CREATE UNIQUE INDEX nowo_dns_zone_snapshot_connection_zone ON nowo_dns_zone_snapshot (connection_id, provider_zone_id);
+
+CREATE TABLE nowo_dns_record_snapshot (id VARCHAR(36) NOT NULL, tenant_id VARCHAR(128) NOT NULL, connection_id VARCHAR(36) NOT NULL,
+  zone_snapshot_id VARCHAR(36) NOT NULL, provider_record_id VARCHAR(64) NOT NULL, record_type VARCHAR(8) NOT NULL,
+  name VARCHAR(253) NOT NULL, name_key VARCHAR(253) NOT NULL, content CLOB NOT NULL, ttl INTEGER NOT NULL,
+  proxied BOOLEAN DEFAULT NULL, proxiable BOOLEAN NOT NULL, priority INTEGER DEFAULT NULL, comment VARCHAR(100) DEFAULT NULL,
+  provider_modified_on DATETIME DEFAULT NULL, local_written_at DATETIME DEFAULT NULL, seen_generation BIGINT NOT NULL,
+  version INTEGER NOT NULL, PRIMARY KEY (id));
+CREATE INDEX nowo_dns_record_snapshot_lookup ON nowo_dns_record_snapshot (tenant_id, zone_snapshot_id, record_type, name_key);
+CREATE INDEX nowo_dns_record_snapshot_connection ON nowo_dns_record_snapshot (connection_id);
+CREATE UNIQUE INDEX nowo_dns_record_snapshot_zone_record ON nowo_dns_record_snapshot (zone_snapshot_id, provider_record_id);
+
+CREATE TABLE nowo_dns_refresh_state (connection_id VARCHAR(36) NOT NULL, tenant_id VARCHAR(128) NOT NULL, status VARCHAR(16) NOT NULL,
+  generation BIGINT NOT NULL, lease_until DATETIME DEFAULT NULL, lease_holder VARCHAR(36) DEFAULT NULL,
+  last_attempt_at DATETIME DEFAULT NULL, last_success_at DATETIME DEFAULT NULL, last_error_code VARCHAR(16) DEFAULT NULL,
+  last_error_at DATETIME DEFAULT NULL, last_error_detail CLOB DEFAULT NULL, requested_at DATETIME DEFAULT NULL,
+  zone_count INTEGER NOT NULL, record_count INTEGER NOT NULL, version INTEGER NOT NULL, PRIMARY KEY (connection_id));
+CREATE INDEX nowo_dns_refresh_state_tenant ON nowo_dns_refresh_state (tenant_id);
+CREATE INDEX nowo_dns_refresh_state_lease ON nowo_dns_refresh_state (status, lease_until);
+```
+
+No foreign key: snapshot rows are deleted in chunks by the kit (connection removal, tombstone purge, tenant erase),
+never by a cascade.
 
 ## Optional packages
 
@@ -103,6 +147,9 @@ ids and codes only). The 0.2.0 snapshot adds three tables ([ROADMAP.md](ROADMAP.
 | `nowo-tech/audit-kit-bundle` ^2.1 | audit entries in the AuditKit action log |
 | `nowo-tech/instance-settings-bundle` ^1.25 | runtime settings from the database (`instance_settings.enabled`) |
 | `phpunit/phpunit` | `DnsProviderContractTestCase` for your own adapters |
+| `symfony/messenger` | background refresh (`RefreshDnsConnection`, 0.2.0) |
+| `symfony/scheduler` + `dragonmantank/cron-expression` | the schedule `nowo_dns_kit` (`refresh.scheduler`, 0.2.0) |
+| `nowo-tech/ui-kit-bundle` ^2.74 + `symfony/twig-bundle`, `symfony/form`, `symfony/security-csrf` | the pages (`ui.enabled`, 0.2.0) |
 
 ## First connection
 

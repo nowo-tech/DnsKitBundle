@@ -7,6 +7,7 @@ namespace Nowo\DnsKitBundle\Application;
 use Nowo\DnsKitBundle\Domain\Dto\ConnectionView;
 use Nowo\DnsKitBundle\Domain\Dto\DnsCommandContext;
 use Nowo\DnsKitBundle\Domain\Dto\TokenCheck;
+use Nowo\DnsKitBundle\Domain\Enum\ConnectionStatus;
 use Nowo\DnsKitBundle\Domain\Enum\DnsPermission;
 use Nowo\DnsKitBundle\Domain\Enum\TokenStatus;
 use Nowo\DnsKitBundle\Domain\Event\DnsConnectionAdded;
@@ -19,7 +20,9 @@ use Nowo\DnsKitBundle\Domain\Exception\DnsLimitExceededException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsNotFoundException;
 use Nowo\DnsKitBundle\Domain\Exception\StaleDnsRecordException;
 use Nowo\DnsKitBundle\Domain\Model\ConnectionRecord;
+use Nowo\DnsKitBundle\Domain\Port\DnsConnectionPurgeQueueInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsConnectionStoreInterface;
+use Nowo\DnsKitBundle\Domain\Port\DnsDataEraserInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsIdGeneratorInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsKitSettingsProviderInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsSecretBoxInterface;
@@ -32,8 +35,6 @@ use Nowo\DnsKitBundle\Domain\Value\ProviderKey;
 use Nowo\DnsKitBundle\Domain\Value\SecretContext;
 use Psr\Clock\ClockInterface;
 use SensitiveParameter;
-
-use function array_map;
 
 /**
  * {@see DnsConnectionServiceInterface}: the guard first, the provider check outside any unit, then one short unit
@@ -56,6 +57,8 @@ final readonly class DnsConnectionService implements DnsConnectionServiceInterfa
         private DnsKitSettingsProviderInterface $settings,
         private DnsIdGeneratorInterface $ids,
         private ClockInterface $clock,
+        private ?DnsDataEraserInterface $eraser = null,
+        private ?DnsConnectionPurgeQueueInterface $purges = null,
     ) {
     }
 
@@ -140,11 +143,25 @@ final readonly class DnsConnectionService implements DnsConnectionServiceInterfa
         $this->writes->assertNoTransaction();
         $current = $this->access->load($context, $id);
         $this->assertVersion($current, $expectedVersion);
-        if (!$this->runner->write(fn (): bool => $this->connections->delete($context->tenant, $id, $expectedVersion))) {
-            throw $this->connections->find($context->tenant, $id) instanceof ConnectionRecord ? new StaleDnsRecordException() : new DnsNotFoundException();
+        $eraser = $this->eraser;
+        if (!$eraser instanceof DnsDataEraserInterface) {
+            if (!$this->runner->write(fn (): bool => $this->connections->delete($context->tenant, $id, $expectedVersion))) {
+                throw $this->connections->find($context->tenant, $id) instanceof ConnectionRecord ? new StaleDnsRecordException() : new DnsNotFoundException();
+            }
+            $this->writes->publish(new DnsConnectionRemoved($context->tenant, $context->actor, $id, $this->clock->now(), $current->provider));
+
+            return;
         }
 
+        // 0.2.0 (contract section 10, audit ZFY-F4): mark removing (version) — the connection is then gone everywhere —
+        // and hand the chunked deletion of its snapshot and row to the purge queue (Messenger, else
+        // `connection:purge` / the Scheduler bridge): never a large delete inside this call.
+        $now = $this->clock->now();
+        if (!$this->runner->write(static fn (): bool => $eraser->markRemoving($context->tenant, $id, $expectedVersion, $now))) {
+            throw $this->connections->find($context->tenant, $id) instanceof ConnectionRecord ? new StaleDnsRecordException() : new DnsNotFoundException();
+        }
         $this->writes->publish(new DnsConnectionRemoved($context->tenant, $context->actor, $id, $this->clock->now(), $current->provider));
+        $this->purges?->enqueue($context->tenant, $id);
     }
 
     /**
@@ -170,8 +187,15 @@ final readonly class DnsConnectionService implements DnsConnectionServiceInterfa
     public function list(DnsCommandContext $context): array
     {
         $this->guard->authorize($context, DnsPermission::View);
+        $views = [];
+        foreach ($this->connections->listByTenant($context->tenant) as $record) {
+            // A connection being removed is gone for everyone; a connection the person may not view is left out.
+            if ($record->status !== ConnectionStatus::Removing && $this->guard->permits($context, DnsPermission::View, new DnsSubjectRef($record->id))) {
+                $views[] = ConnectionView::of($record);
+            }
+        }
 
-        return array_map(ConnectionView::of(...), $this->connections->listByTenant($context->tenant));
+        return $views;
     }
 
     /**

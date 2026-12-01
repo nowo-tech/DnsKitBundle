@@ -39,4 +39,13 @@ final readonly class DnsKitGuard
             throw new DnsAccessDeniedException(DnsAccessDeniedException::PERMISSION);
         }
     }
+
+    /**
+     * Whether the context may use the permission on one subject (per-row filtering of lists, after
+     * {@see self::authorize()} passed for the list itself): a system run may; a person needs the checker's answer.
+     */
+    public function permits(DnsCommandContext $context, DnsPermission $permission, DnsSubjectRef $subject): bool
+    {
+        return $context->system || $this->checker->isGranted($permission, $context->tenant, $context->actor, $subject);
+    }
 }

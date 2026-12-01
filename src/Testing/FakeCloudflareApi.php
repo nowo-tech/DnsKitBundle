@@ -143,6 +143,40 @@ final class FakeCloudflareApi
     }
 
     /**
+     * Deletes a zone and its records directly (as if someone deleted it in the Cloudflare dashboard).
+     */
+    public function removeZone(string $zone): self
+    {
+        unset($this->zones[$zone], $this->records[$zone]);
+
+        return $this;
+    }
+
+    /**
+     * Deletes a record directly (as if someone deleted it in the Cloudflare dashboard).
+     */
+    public function removeRecord(string $zone, string $record): self
+    {
+        unset($this->records[$zone][$record]);
+
+        return $this;
+    }
+
+    /**
+     * Changes fields of a record directly (as if someone edited it in the Cloudflare dashboard).
+     *
+     * @param array<string, mixed> $fields
+     */
+    public function changeRecord(string $zone, string $record, array $fields): self
+    {
+        if (isset($this->records[$zone][$record])) {
+            $this->records[$zone][$record] = $fields + $this->records[$zone][$record];
+        }
+
+        return $this;
+    }
+
+    /**
      * The next answers, before the simulated API (one per request).
      */
     public function queue(MockResponse ...$responses): self

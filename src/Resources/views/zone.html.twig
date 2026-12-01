@@ -1,0 +1,37 @@
+{#
+  One zone with its records from the snapshot (contract section 16; no provider call): UiKit list scaffold of the
+  records with the zone facts above them. Variables: page (View\ListPage from DnsKitPages::zone(): rows =
+  RecordSnapshotView; filters search / type; pagination; header action "Open in Cloudflare"), zone (ZoneSnapshotView),
+  now. TXT content is public DNS data and is shown to View only.
+#}
+{% extends '@NowoUiKit/page/list.html.twig' %}
+{% trans_default_domain 'NowoDnsKitBundle' %}
+
+{% block nowo_ui_list_filters %}
+    {% set _b = page.bundle %}
+    <dl class="{{ nowo_ui_class('detail_list', _b) }}" data-testid="dns-zone-facts">
+        <dt>{{ 'ui.zone.status'|trans }}</dt>
+        <dd>{{ ('ui.zone_status.' ~ zone.status.value)|trans }}{% if zone.paused %} — {{ 'ui.flag.paused'|trans }}{% endif %}{% if zone.deleted %} — <strong>{{ 'ui.flag.deleted'|trans({'%date%': zone.deletedAt|date('Y-m-d')}) }}</strong>{% endif %}</dd>
+        <dt>{{ 'ui.zone.name_servers'|trans }}</dt>
+        <dd>{% for ns in zone.nameServers %}<code class="{{ nowo_ui_class('code', _b) }}">{{ ns }}</code> {% else %}—{% endfor %}</dd>
+        <dt>{{ 'ui.zone.account'|trans }}</dt>
+        <dd>{{ zone.accountName ?? zone.accountId }}{% if zone.planName %} — {{ zone.planName }}{% endif %}</dd>
+        <dt>{{ 'ui.zone.ssl'|trans }}</dt>
+        <dd>{% if zone.sslMode %}{{ ('ui.ssl.' ~ zone.sslMode.value)|trans }}{% else %}{{ ('ui.gap.' ~ (zone.gaps.ssl_mode.value ?? 'not_available'))|trans }}{% endif %}</dd>
+        <dt>{{ 'ui.zone.expires'|trans }}</dt>
+        <dd>{% if zone.registrarExpiresOn %}{{ zone.registrarExpiresOn|date('Y-m-d') }}{% if zone.expiresWithin(30, now) %} — <strong>{{ 'ui.flag.expiring_short'|trans }}</strong>{% endif %}{% else %}{{ ('ui.gap.' ~ (zone.gaps.registrar_expires_on.value ?? 'not_available'))|trans }}{% endif %}</dd>
+        <dt>{{ 'ui.zone.records'|trans }}</dt>
+        <dd>{{ zone.recordCount }}</dd>
+    </dl>
+    {{ parent() }}
+{% endblock %}
+
+{% block nowo_ui_list_row %}
+    {% set _b = page.bundle %}
+    {% set _cell = nowo_ui_class('table_cell', _b) %}
+    <td class="{{ _cell }}" data-label="{{ 'ui.record.name'|trans }}" data-required="1" data-testid="dns-record-row"><code class="{{ nowo_ui_class('code', _b) }}">{{ row.name }}</code></td>
+    <td class="{{ _cell }}" data-label="{{ 'ui.record.type'|trans }}"><span class="{{ nowo_ui_class('badge_neutral', _b) }}">{{ row.type.value }}</span></td>
+    <td class="{{ _cell }}" data-label="{{ 'ui.record.content'|trans }}"><code class="{{ nowo_ui_class('code', _b) }}">{{ row.content }}</code>{% if row.priority is not null %} <span class="{{ nowo_ui_class('muted', _b) }}">{{ 'ui.record.priority'|trans({'%value%': row.priority}) }}</span>{% endif %}</td>
+    <td class="{{ _cell }} nowo-ui-cell--end" data-label="{{ 'ui.record.ttl'|trans }}" data-nowo-ui-priority="2">{{ row.ttl == 1 ? 'ui.record.ttl_auto'|trans : row.ttl }}</td>
+    <td class="{{ _cell }}" data-label="{{ 'ui.record.proxied'|trans }}" data-nowo-ui-priority="2">{{ row.proxied is null ? '—' : (row.proxied ? 'ui.yes'|trans : 'ui.no'|trans) }}</td>
+{% endblock %}

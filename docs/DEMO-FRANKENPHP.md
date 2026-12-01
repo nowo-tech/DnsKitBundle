@@ -30,7 +30,7 @@ REQ-TEST-011), `make test-e2e` (Playwright, demo running) and `make demo-screens
 
 ## What the demo shows
 
-0.1.0 has no UI of its own, so the demo shows the console and a page built on the kit's services:
+The demo shows the bundle's own pages (0.2.0, `/dns`), the console and an overview page built on the kit's services:
 
 - **Fake Cloudflare API** (`config/services.yaml`): the kit's `nowo_dns_kit.http_client` is a `MockHttpClient` on
   `Nowo\DnsKitBundle\Testing\FakeCloudflareApi`, which accepts any well-formed token on one demo account with three
@@ -42,6 +42,9 @@ REQ-TEST-011), `make test-e2e` (Playwright, demo running) and `make demo-screens
 - **Console** (inside `make shell`): `bin/console nowo:dns-kit:connection:list`, `nowo:dns-kit:zones:list <id>`,
   `nowo:dns-kit:connection:check <id>`, `nowo:dns-kit:schema-check`; `make seed` pipes a random fake token into
   `nowo:dns-kit:connection:add "Demo Cloudflare" --actor=admin`.
+- **Bundle pages** (`/dns`, *Connections* and *Zones* in the menu): the snapshot is on (`snapshot.enabled`) and the
+  pages too (`ui.enabled`); there is no Messenger, so *Refresh* records a request that `make refresh`
+  (`nowo:dns-kit:refresh --all --requested`) runs; `make seed` refreshes once after adding the connection.
 - **Home page** (`/`): deny by default; sign in as `admin` (views and manages) or `viewer` (views), password `demo`,
   to see the tenant's connections (`****last4` only) and their zones live. The login is a FormKit form.
 

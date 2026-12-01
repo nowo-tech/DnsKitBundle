@@ -7,6 +7,7 @@ namespace Nowo\DnsKitBundle\Application;
 use LogicException;
 use Nowo\DnsKitBundle\Domain\Dto\DnsAuditEntry;
 use Nowo\DnsKitBundle\Domain\Dto\DnsCommandContext;
+use Nowo\DnsKitBundle\Domain\Enum\ConnectionStatus;
 use Nowo\DnsKitBundle\Domain\Enum\DnsAction;
 use Nowo\DnsKitBundle\Domain\Enum\DnsScope;
 use Nowo\DnsKitBundle\Domain\Enum\RecordType;
@@ -168,21 +169,28 @@ final readonly class DnsWriteExecutor
     }
 
     /**
-     * Records a successful provider call under the per-connection lock. Returns the `CONFLICT_002` conflict to throw
-     * once the event is published when the unit could not commit (the provider already changed), else null.
+     * Records a successful provider call under the per-connection lock, together with the snapshot change of the write
+     * (0.2.0: `$snapshot` runs in the same unit, after the lock). Returns the `CONFLICT_002` conflict to throw once the
+     * event is published when the unit could not commit (the provider already changed), else null.
+     *
+     * @param (callable(): void)|null $snapshot
      *
      * @throws ConcurrencyConflict `committed: true` when the reservation was taken over by another request (ZFN-L1):
      *                             that request reports the write, so the caller publishes nothing
      */
-    public function succeed(WriteTicket $ticket, ?ProviderZoneId $zone, ?ProviderRecordId $record, ?string $flag, ?RecordType $type = null): ?ConcurrencyConflict
+    public function succeed(WriteTicket $ticket, ?ProviderZoneId $zone, ?ProviderRecordId $record, ?string $flag, ?RecordType $type = null, ?callable $snapshot = null): ?ConcurrencyConflict
     {
         $entry = $ticket->entry;
         $done  = $entry->finished(WriteOutcome::Done, $zone, $record, null, $flag, $this->clock->now(), $type);
 
         try {
             // @igor-ignore - the runner calls the closure once per attempt and keeps nothing; the write log is a DBAL store.
-            $kept = $this->runner->write(function () use ($ticket, $entry, $done): bool {
-                $this->connections->lock($entry->tenant, $entry->connection);
+            $kept = $this->runner->write(function () use ($ticket, $entry, $done, $snapshot): bool {
+                $status = $this->connections->lock($entry->tenant, $entry->connection);
+                if ($snapshot !== null && $status instanceof ConnectionStatus && $status !== ConnectionStatus::Removing) {
+                    // A connection removed meanwhile gets no snapshot row back (ZFY-F9).
+                    $snapshot();
+                }
                 if ($ticket->reserved) {
                     return $this->log->finish($done);
                 }

@@ -40,6 +40,9 @@ final class TestDatabase
     /** Entity namespace. */
     public const ENTITIES = 'Nowo\DnsKitBundle\Infrastructure\Doctrine\Entity';
 
+    /** Snapshot entity namespace (0.2.0). */
+    public const SNAPSHOT_ENTITIES = 'Nowo\DnsKitBundle\Infrastructure\Doctrine\SnapshotEntity';
+
     /**
      * The database URL.
      */
@@ -87,9 +90,10 @@ final class TestDatabase
     public static function entityManager(Connection $connection, string $mapping = 'xml', string $prefix = 'nowo_'): EntityManager
     {
         $config = new Configuration();
+        $root   = dirname(__DIR__, 2) . '/src';
         $config->setMetadataDriverImpl($mapping === 'xml'
-            ? new SimplifiedXmlDriver([dirname(__DIR__, 2) . '/src/Resources/config/doctrine' => self::ENTITIES])
-            : new AttributeDriver([dirname(__DIR__, 2) . '/src/Infrastructure/Doctrine/Entity']));
+            ? new SimplifiedXmlDriver([$root . '/Resources/config/doctrine' => self::ENTITIES, $root . '/Resources/config/doctrine-snapshot' => self::SNAPSHOT_ENTITIES])
+            : new AttributeDriver([$root . '/Infrastructure/Doctrine/Entity', $root . '/Infrastructure/Doctrine/SnapshotEntity']));
         $config->setProxyDir(sys_get_temp_dir() . '/nowo-dns-kit-proxies');
         $config->setProxyNamespace('NowoDnsKitProxies');
         $config->setAutoGenerateProxyClasses(true);
@@ -103,7 +107,7 @@ final class TestDatabase
     }
 
     /**
-     * Drops and creates the bundle's tables of the entity manager.
+     * Drops and creates the bundle's tables of the entity manager (the snapshot tables included).
      */
     public static function reset(EntityManager $entityManager): void
     {

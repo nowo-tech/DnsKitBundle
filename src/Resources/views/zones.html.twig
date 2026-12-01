@@ -1,0 +1,29 @@
+{#
+  DNS zones of the tenant from the snapshot (contract section 16; no provider call): UiKit list scaffold. Variables:
+  page (View\ListPage from DnsKitPages::zones(): rows = ZoneSnapshotView; filters search / connection / status /
+  expiring in 30 days / deleted; pagination), connections (id => label), now.
+  Flags: not active, paused, SSL off or flexible, registrar expiry within 30 days, deleted (tombstone); an unknown
+  enrichment shows "unknown (permission missing)" (Q-DNS-8).
+#}
+{% extends '@NowoUiKit/page/list.html.twig' %}
+{% trans_default_domain 'NowoDnsKitBundle' %}
+
+{% block nowo_ui_list_row %}
+    {% set _b = page.bundle %}
+    {% set _cell = nowo_ui_class('table_cell', _b) %}
+    <td class="{{ _cell }}" data-label="{{ 'ui.zone.name'|trans }}" data-required="1" data-testid="dns-zone-row">
+        <a class="nowo-ui-link" href="{{ path('nowo_dns_kit_zone', {id: row.id.value}) }}">{{ row.name.unicode }}</a>
+        {% if row.name.unicode != row.name.value %}<span class="{{ nowo_ui_class('muted', _b) }}">{{ row.name.value }}</span>{% endif %}
+    </td>
+    <td class="{{ _cell }}" data-label="{{ 'ui.zone.connection'|trans }}" data-nowo-ui-priority="2">{{ connections[row.connection.value]|default('—') }}</td>
+    <td class="{{ _cell }}" data-label="{{ 'ui.zone.status'|trans }}">
+        <span class="{{ nowo_ui_class(row.status.value == 'active' ? 'badge_success' : 'badge_warning', _b) }}">{{ ('ui.zone_status.' ~ row.status.value)|trans }}</span>
+    </td>
+    <td class="{{ _cell }}" data-label="{{ 'ui.zone.flags'|trans }}">
+        {% if row.deleted %}<span class="{{ nowo_ui_class('badge_danger', _b) }}">{{ 'ui.flag.deleted'|trans({'%date%': row.deletedAt|date('Y-m-d')}) }}</span>{% endif %}
+        {% if row.paused %}<span class="{{ nowo_ui_class('badge_warning', _b) }}">{{ 'ui.flag.paused'|trans }}</span>{% endif %}
+        {% if row.hasWeakSsl %}<span class="{{ nowo_ui_class('badge_warning', _b) }}">{{ ('ui.flag.ssl_' ~ row.sslMode.value)|trans }}</span>{% endif %}
+        {% if row.expiresWithin(30, now) %}<span class="{{ nowo_ui_class('badge_warning', _b) }}">{{ 'ui.flag.expiring'|trans({'%date%': row.registrarExpiresOn|date('Y-m-d')}) }}</span>{% endif %}
+    </td>
+    <td class="{{ _cell }} nowo-ui-cell--end" data-label="{{ 'ui.zone.records'|trans }}" data-nowo-ui-priority="2">{{ row.recordCount }}</td>
+{% endblock %}

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Read-only mapping of <prefix>dns_zone_snapshot (0.2.0 snapshot; the prefix and the binary collations are added by SchemaMetadataListener). -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\DnsKitBundle\Infrastructure\Doctrine\SnapshotEntity\DnsZoneSnapshot" table="dns_zone_snapshot" read-only="true">
+        <indexes>
+            <index name="dns_zone_snapshot_tenant_name" columns="tenant_id,name_key"/>
+            <index name="dns_zone_snapshot_tenant_status" columns="tenant_id,status"/>
+            <index name="dns_zone_snapshot_tenant_expires" columns="tenant_id,registrar_expires_on"/>
+            <index name="dns_zone_snapshot_deleted" columns="deleted_at"/>
+        </indexes>
+        <unique-constraints>
+            <unique-constraint name="dns_zone_snapshot_connection_zone" columns="connection_id,provider_zone_id"/>
+        </unique-constraints>
+        <id name="id" type="string" column="id" length="36"/>
+        <field name="tenantId" type="string" column="tenant_id" length="128"/>
+        <field name="connectionId" type="string" column="connection_id" length="36"/>
+        <field name="providerZoneId" type="string" column="provider_zone_id" length="64"/>
+        <field name="name" type="string" column="name" length="253"/>
+        <field name="nameKey" type="string" column="name_key" length="253"/>
+        <field name="status" type="string" column="status" length="16"/>
+        <field name="paused" type="boolean" column="paused"/>
+        <field name="zoneType" type="string" column="zone_type" length="16"/>
+        <field name="planName" type="string" column="plan_name" length="64" nullable="true"/>
+        <field name="nameServers" type="json" column="name_servers"/>
+        <field name="originalNameServers" type="json" column="original_name_servers"/>
+        <field name="originalRegistrar" type="string" column="original_registrar" length="128" nullable="true"/>
+        <field name="accountId" type="string" column="account_id" length="64"/>
+        <field name="accountName" type="string" column="account_name" length="128" nullable="true"/>
+        <field name="sslMode" type="string" column="ssl_mode" length="16" nullable="true"/>
+        <field name="registrarExpiresOn" type="datetime_immutable" column="registrar_expires_on" nullable="true"/>
+        <field name="gaps" type="json" column="gaps"/>
+        <field name="recordCount" type="integer" column="record_count"/>
+        <field name="providerCreatedOn" type="datetime_immutable" column="provider_created_on" nullable="true"/>
+        <field name="providerModifiedOn" type="datetime_immutable" column="provider_modified_on" nullable="true"/>
+        <field name="activatedOn" type="datetime_immutable" column="activated_on" nullable="true"/>
+        <field name="localWrittenAt" type="datetime_immutable" column="local_written_at" nullable="true"/>
+        <field name="seenGeneration" type="bigint" column="seen_generation"/>
+        <field name="deletedAt" type="datetime_immutable" column="deleted_at" nullable="true"/>
+        <field name="version" type="integer" column="version"/>
+    </entity>
+</doctrine-mapping>

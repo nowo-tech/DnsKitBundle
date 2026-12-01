@@ -51,15 +51,20 @@ This bundle is **FrankenPHP worker mode friendly**.
 - **Runtime settings** (REQ-RUNTIME-004): `DnsKitSettingsProviderInterface` serves timeouts, retries, limits and the
   audit mode from the configuration or, opt-in, from Instance Settings; env-only security controls never come from a
   database.
-- **Console**: `nowo:dns-kit:connection:{add,check,list,remove}`, `nowo:dns-kit:zones:list`,
-  `nowo:dns-kit:secrets:rotate`, `nowo:dns-kit:schema-check` (the token is read from a hidden prompt or STDIN, never
-  an argument).
+- **Snapshot** (0.2.0, opt-in): per-connection zones and records stored by a leased, paced, fetch-first refresh
+  (Messenger handler, Scheduler bridge, console), read by `DnsSnapshotReaderInterface` without calling the provider;
+  zone tombstones for 30 days, `expectedVersion` checks on writes, chunked connection removal and tenant erasure.
+- **Pages** (0.2.0, opt-in): read-only UiKit pages for connections (*Test connection*, rename, replace the token,
+  remove, refresh with 202), zones and records, and the refresh state; access-check events on every person check.
+- **Console**: `nowo:dns-kit:connection:{add,check,list,remove,purge}`, `nowo:dns-kit:zones:list`,
+  `nowo:dns-kit:refresh`, `nowo:dns-kit:snapshot:purge`, `nowo:dns-kit:tenant:erase`, `nowo:dns-kit:secrets:rotate`,
+  `nowo:dns-kit:schema-check` (the token is read from a hidden prompt or STDIN, never an argument).
 - FrankenPHP worker mode with the kernel **not reset**: services hold configuration only; a 500-call two-tenant worker
   test runs in CI.
 - 10 locales (en, es, it, fr, pt, de, nl, ca, eu, gl), translation domain `NowoDnsKitBundle`.
 
 0.1.0 ships the port, the Cloudflare adapter, connections, the services, events, the console and the contract test
-kit. The zone / record snapshot with its refresh and the optional read-only UI arrive in 0.2.0
+kit; 0.2.0 adds the snapshot with its refresh and the optional read-only pages. The write dialogs come in 0.3.0
 ([ROADMAP.md](docs/ROADMAP.md)).
 
 ## Installation

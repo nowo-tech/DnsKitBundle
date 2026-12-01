@@ -10,6 +10,9 @@ use Nowo\DnsKitBundle\Application\ConnectionAccess;
 use Nowo\DnsKitBundle\Application\DnsConnectionService;
 use Nowo\DnsKitBundle\Application\DnsKitGuard;
 use Nowo\DnsKitBundle\Application\DnsRecordService;
+use Nowo\DnsKitBundle\Application\DnsSnapshotMaintenance;
+use Nowo\DnsKitBundle\Application\DnsSnapshotReader;
+use Nowo\DnsKitBundle\Application\DnsSnapshotRefresher;
 use Nowo\DnsKitBundle\Application\DnsWriteExecutor;
 use Nowo\DnsKitBundle\Application\DnsZoneService;
 use Nowo\DnsKitBundle\Application\ProviderRegistry;
@@ -26,6 +29,8 @@ use Nowo\DnsKitBundle\Infrastructure\Cloudflare\CloudflareClient;
 use Nowo\DnsKitBundle\Infrastructure\Cloudflare\CloudflareDnsProvider;
 use Nowo\DnsKitBundle\Infrastructure\Dbal\ConnectionOnlyRegistry;
 use Nowo\DnsKitBundle\Infrastructure\Dbal\DbalConnectionStore;
+use Nowo\DnsKitBundle\Infrastructure\Dbal\DbalDataEraser;
+use Nowo\DnsKitBundle\Infrastructure\Dbal\DbalSnapshotStore;
 use Nowo\DnsKitBundle\Infrastructure\Dbal\DbalWriteLog;
 use Nowo\DnsKitBundle\Infrastructure\Dbal\DbalWriteRunner;
 use Nowo\DnsKitBundle\Infrastructure\Dbal\TableNames;
@@ -93,7 +98,23 @@ final class Harness
 
     public SecretRotation $rotation;
 
-    public function __construct(public Connection $connection, public ?EntityManager $entityManager = null, ?DnsSecretBoxInterface $box = null, string $dnsAnswer = '104.16.132.229', ?Backoff $backoff = null, ?WriteUnitPolicy $policy = null, ?FakeCloudflareApi $api = null)
+    public DbalSnapshotStore $snapshot;
+
+    public RecordingQueue $queue;
+
+    public RecordingPurgeQueue $purges;
+
+    public DnsSnapshotRefresher $refresher;
+
+    public DnsSnapshotReader $reader;
+
+    public DbalDataEraser $eraser;
+
+    public DnsSnapshotMaintenance $maintenance;
+
+    public RecordingSleeper $sleeper;
+
+    public function __construct(public Connection $connection, public ?EntityManager $entityManager = null, ?DnsSecretBoxInterface $box = null, string $dnsAnswer = '104.16.132.229', ?Backoff $backoff = null, ?WriteUnitPolicy $policy = null, ?FakeCloudflareApi $api = null, public bool $withSnapshot = false)
     {
         $this->api      = $api ?? (new FakeCloudflareApi())->addAccount(self::ACC1, 'Acme')->addAccount(self::ACC2, 'Globex');
         $this->logger   = new RecordingLogger();
@@ -118,9 +139,17 @@ final class Harness
         $this->writes      = new DnsWriteExecutor($this->runner, $this->log, $this->store, new SymfonyDnsEventPublisher($this->events), $this->audit, $this->settings, $ids, $this->clock, $this->logger);
         $this->access      = new ConnectionAccess($this->store, $this->box, $this->runner, $this->clock);
         $guard             = new DnsKitGuard($this->checker, $this->checker);
-        $this->connections = new DnsConnectionService($guard, $this->registry, $this->store, $this->access, $this->box, $this->runner, $this->writes, $this->settings, $ids, $this->clock);
-        $this->zones       = new DnsZoneService($guard, $this->registry, $this->access, $this->writes, $this->settings, $this->clock);
-        $this->records     = new DnsRecordService($guard, $this->registry, $this->access, $this->writes, $this->clock);
+        $this->snapshot    = new DbalSnapshotStore($connection, $tables, $ids);
+        $this->queue       = new RecordingQueue();
+        $this->purges      = new RecordingPurgeQueue();
+        $this->sleeper     = new RecordingSleeper($this->clock);
+        $this->eraser      = new DbalDataEraser($connection, $tables, $withSnapshot);
+        $this->maintenance = new DnsSnapshotMaintenance($this->eraser, $this->runner, $this->settings, $this->clock, $withSnapshot ? $this->snapshot : null);
+        $this->refresher   = new DnsSnapshotRefresher($guard, $this->registry, $this->access, $this->store, $this->snapshot, $this->runner, $this->writes, new SymfonyDnsEventPublisher($this->events), $this->queue, $this->settings, $ids, $this->sleeper, $this->clock, $this->logger);
+        $this->reader      = new DnsSnapshotReader($guard, $this->snapshot, $this->store, $this->clock);
+        $this->connections = new DnsConnectionService($guard, $this->registry, $this->store, $this->access, $this->box, $this->runner, $this->writes, $this->settings, $ids, $this->clock, $withSnapshot ? $this->eraser : null, $withSnapshot ? $this->purges : null);
+        $this->zones       = new DnsZoneService($guard, $this->registry, $this->access, $this->writes, $this->settings, $this->clock, $withSnapshot ? $this->snapshot : null, $withSnapshot ? $this->refresher : null);
+        $this->records     = new DnsRecordService($guard, $this->registry, $this->access, $this->writes, $this->clock, $withSnapshot ? $this->snapshot : null, $withSnapshot ? $this->refresher : null);
         $this->rotation    = new SecretRotation($this->store, $this->box, $this->runner, $this->clock);
     }
 
@@ -135,12 +164,30 @@ final class Harness
     }
 
     /**
+     * A harness with the snapshot on (0.2.0) on a fresh test database.
+     */
+    public static function withSnapshot(): self
+    {
+        [$connection, $manager] = TestDatabase::fresh();
+
+        return new self($connection, $manager, null, '104.16.132.229', null, null, null, true);
+    }
+
+    /**
      * A second harness on another connection to the same database, sharing the fake API, the box and the host ports
      * (two workers of one host; default settings and grants).
      */
     public function twin(Connection $connection): self
     {
-        return new self($connection, null, $this->box, '104.16.132.229', null, null, $this->api);
+        return new self($connection, null, $this->box, '104.16.132.229', null, null, $this->api, $this->withSnapshot);
+    }
+
+    /**
+     * A system context (console, Messenger handler).
+     */
+    public static function system(string $tenant = 'acme'): DnsCommandContext
+    {
+        return DnsCommandContext::system(new TenantRef($tenant));
     }
 
     /**

@@ -11,9 +11,51 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+Target 0.2.0 (contract sections 9 and 16, Q-DNS-9, Q-DNS-10, Q-DNS-12; immediate audit of the permissions UI before
+the tag).
+
+### Added
+
+- Snapshot (opt-in, `snapshot.enabled`): tables `dns_zone_snapshot`, `dns_record_snapshot`, `dns_refresh_state`
+  (read-only XML / attribute mapping, mapped only when enabled), `DnsSnapshotStoreInterface` on DBAL.
+- `DnsSnapshotRefresherInterface`: `request()` (debounced, queued, answers at once), `refreshNow()`,
+  `refreshTenant()`; leased, paced (`outbound.max_requests_per_second`), fetch-first runs applied in short chunks,
+  sweeps only after complete fetches, zone tombstones, failures recorded with code, time and detail; events
+  `DnsSnapshotRefreshed` and `DnsSnapshotRefreshFailed` (audited as `dns.snapshot.refresh_failed`).
+- `DnsSnapshotReaderInterface`: zones (search, connection, status, expiring, deleted), a zone, its records (type,
+  search), connection refresh states; tenant-scoped and paged.
+- Messenger bridge (`RefreshDnsConnection` + handler, `refresh.queue`), Scheduler bridge (schedule `nowo_dns_kit`,
+  `refresh.scheduler`), deferred queue without Messenger.
+- Commands `nowo:dns-kit:refresh`, `nowo:dns-kit:snapshot:purge`, `nowo:dns-kit:connection:purge`,
+  `nowo:dns-kit:tenant:erase`; `schema-check` checks the snapshot tables when enabled.
+- `expectedVersion` on zone delete and record update / delete checked against the snapshot (`DNS_010`, no provider
+  call); writes stamp the snapshot in their unit and request a follow-up refresh; `recordCountAtDeletion` filled.
+- Optional read-only UiKit pages (`ui.enabled`, `@NowoDnsKitBundle/Resources/config/routes.php`): connections with
+  *Test connection*, rename, token replacement, check, refresh (202), removal; zone list and zone records; refresh
+  state. Access-check events `CONNECTION_ACCESS_CHECK`, `ZONE_ACCESS_CHECK`, `RECORD_ACCESS_CHECK` for every person
+  check (a deny wins).
+- Runtime settings `outbound.max_requests_per_second`, `limits.max_zones_per_connection`,
+  `limits.max_records_per_zone`, `snapshot.tombstone_days`, `snapshot.stale_after_hours`, `refresh.debounce_seconds`,
+  `refresh.lease_seconds` (Instance Settings fields included); bootstrap keys `snapshot.enabled`, `refresh.queue`,
+  `refresh.scheduler`, `ui.*`.
+- Translations of the pages in the 10 locales.
+- Lists filtered per object (audit ZFY-F1): connections, zones and records a person may not view are left out; the
+  access-check events form a chain (connection, zone, record) for every check and a deny at any level wins (ZFY-F2).
+- `PurgeDnsConnection` (Messenger) and `DnsConnectionPurgeQueueInterface`: a removal from a web request only marks the
+  connection `removing`; the purge runs off the request (ZFY-F4).
+- Build checks: the pages need form CSRF protection (ZFY-F5); `refresh.scheduler.enabled` refuses
+  `refresh.queue: none` (ZFY-F7).
+
 ### Changed
 
-- Demo: Symfony 8.2.
+- With the snapshot on, removing a connection marks it `removing` and defers the chunked purge (keyset-paged deletes;
+  refresh state first). Connections being removed are not listed; writes and follow-up requests landing on them write
+  nothing (ZFY-F9).
+- A refresh request made during a run is sent again whether the run succeeded, failed or lost its lease (ZFY-F7).
+- Pages answer a refused query value (for example a search with invalid UTF-8) with a 400 page, never a 500
+  (ZFY-F10); `refreshTenant()` skips a refused or removed connection instead of stopping (ZFY-F10).
+- Requires `twig/extra-bundle` and `twig/string-extra` (REQ-TWIG-004: the kit ships Twig templates).
+- Demo: Symfony 8.2; the demo uses the bundle's pages and the snapshot.
 
 
 ## [0.1.0] - 2026-11-30

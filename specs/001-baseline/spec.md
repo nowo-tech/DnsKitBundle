@@ -2,7 +2,7 @@
 
 **Feature branch**: `feat/0.1.0`
 **Created**: 2026-12-02
-**Status**: Baseline of 0.1.0 (contract v0.1, [docs/CONTRACT.md](../../docs/CONTRACT.md); answers
+**Status**: Baseline of 0.1.0, extended with 0.2.0 ([`002-snapshot-refresh-ui`](../002-snapshot-refresh-ui/spec.md)) (contract v0.1, [docs/CONTRACT.md](../../docs/CONTRACT.md); answers
 [docs/QUESTIONS.md](../../docs/QUESTIONS.md))
 **Input**: Symfony Beacon spec `270-cloudflare-domains`, tasks T001 (block A) and T007 (block B); owner answers
 Q-DNS-1..14 (2026-12-02).
@@ -11,8 +11,9 @@ Q-DNS-1..14 (2026-12-02).
 
 A tenant-scoped DNS management kit: per-tenant connections (label + sealed API token) to a DNS provider, a
 provider-neutral port with a Cloudflare adapter, zone and record services with idempotent writes, host ports for
-access, tenancy, actors, secrets, audit and settings, and post-commit events with TXT values hashed. 0.1.0 has no
-snapshot and no UI (0.2.0).
+access, tenancy, actors, secrets, audit and settings, and post-commit events with TXT values hashed. 0.2.0 adds the
+optional snapshot (leased, chunked, fetch-first refresh; reader; tombstones; purges; tenant erasure) and the optional
+read-only UiKit pages with their access-check events.
 
 ## User scenarios
 
@@ -51,6 +52,22 @@ or a domain code, never a duplicate or a lost update.
 ### US-07 — Later providers (Priority: P3)
 
 **Acceptance**: a provider adapter passes `DnsProviderContractTestCase`.
+
+### US-08 — See zones without calling the provider (Priority: P1, 0.2.0)
+
+A permitted person lists the tenant's zones (search, connection, status, expiring, deleted) and a zone's records
+from the stored snapshot. **Acceptance**: a page load makes no provider call; another tenant's zone id is "not found".
+
+### US-09 — Keep the snapshot fresh (Priority: P1, 0.2.0)
+
+*Refresh* answers 202 at once; the console, Messenger or the Scheduler bridge run the refresh. **Acceptance**: a
+failed run keeps the snapshot with the error code and time; two runs never overlap; a write during a run is not
+reverted; a write requests its own follow-up refresh.
+
+### US-10 — Manage connections from the pages (Priority: P2, 0.2.0)
+
+A connection manager adds a connection after *Test connection*, renames it, replaces its token, checks it again and
+removes it. **Acceptance**: every POST carries its CSRF token; the token is never shown; a stale form is refused.
 
 ## Functional requirements
 
@@ -104,8 +121,32 @@ or a domain code, never a duplicate or a lost update.
 - **FR-CONSOLE-001**: Connection, zone, rotation and schema commands; token never an argument.
 - **FR-I18N-001**: Error and settings messages in 10 locales, domain `NowoDnsKitBundle`.
 
+### Snapshot and refresh (0.2.0)
+
+- **FR-SNAP-001**: Three snapshot tables (zones, records, refresh state) mapped read-only only with `snapshot.enabled`;
+  DBAL store with tenant re-checks, generation stamps, `local_written_at` and versions.
+- **FR-SNAP-002**: Refresh run: lease, paced fetch first (no transaction), apply in units of one zone / 500 records
+  under the lease, sweep only after a complete fetch, finish or fail with code / time / detail, events and audit.
+- **FR-SNAP-003**: Requests debounced and queued (Messenger message, deferred queue without Messenger); Scheduler
+  bridge fanning out one message per connection; `nowo:dns-kit:refresh`.
+- **FR-SNAP-004**: Snapshot reader (zones, zone, records, connection states) behind `View`, tenant-scoped, paged;
+  `expectedVersion` of zone and record writes checked against the snapshot rows before any provider call.
+- **FR-SNAP-005**: Tombstones kept `snapshot.tombstone_days` and purged; connection removal marks `removing` and defers
+  the keyset-paged chunked purge (Messenger `PurgeDnsConnection`, else `connection:purge` / Scheduler bridge);
+  `tenant:erase`.
+
+### Pages and access events (0.2.0)
+
+- **FR-UI-001**: Optional UiKit pages (`ui.enabled`, routes file): connections with *Test connection*, relabel,
+  token replacement, check, refresh (202), removal; zone list and zone records; deny by default, CSRF on every POST,
+  404 for foreign ids, 403 page for a refused permission or a gated tenant.
+- **FR-UI-002**: Access-check events dispatched as a chain (connection → zone → record) for every person check; a deny
+  at any level wins; lists filtered per object (connections, zones, records).
+
 ## Success criteria
 
 - **SC-001**: 100 % line coverage of `src/`, PHPStan max, Deptrac and Igor clean.
 - **SC-002**: The canary, isolation, SSRF and race tests pass on SQLite, MySQL 8.4, MariaDB 11.4 and PostgreSQL 17.
 - **SC-003**: No real Cloudflare call and no real token anywhere in the repository or its tests.
+- **SC-004** (0.2.0): A refresh of 100 zones / 5 000 records costs about 1 + 3 × 100 provider calls (plus record
+  pages of 100) paced at `outbound.max_requests_per_second`; the snapshot pages answer from the database only.

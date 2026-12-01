@@ -7,6 +7,8 @@
 - [Settings provider](#settings-provider)
 - [Secrets](#secrets)
 - [Security](#security)
+- [Snapshot and refresh (0.2.0)](#snapshot-and-refresh-020)
+- [Pages (0.2.0)](#pages-020)
 - [Host ports](#host-ports)
 - [Timeouts](#timeouts)
 - [Rules checked at build time](#rules-checked-at-build-time)
@@ -51,10 +53,28 @@ nowo_dns_kit:
         max_response_bytes: 8388608 # 64 KiB .. 64 MiB
         retries: 2                  # 0..5, console / Messenger only
         max_backoff_seconds: 60     # 0..300
+        max_requests_per_second: 3  # 1..20, pacing of one refresh run (per connection)
     limits:
         max_connections_per_tenant: 10   # 1..100
+        max_zones_per_connection: 1000   # 1..10000 (a refresh reading more fails with DNS_012)
+        max_records_per_zone: 10000      # 1..100000 (a refresh reading more fails with DNS_012)
     zone_delete:
         require_no_records: false
+    snapshot:                       # 0.2.0
+        enabled: false              # bootstrap: maps the three snapshot tables, registers refresh, reader, commands
+        tombstone_days: 30          # 0..365, deleted zones kept as tombstones
+        stale_after_hours: 24       # 1..720, the UI marks an older snapshot as stale
+    refresh:                        # 0.2.0
+        queue: auto                 # auto (Messenger when a bus exists) | messenger | none (bootstrap)
+        debounce_seconds: 20        # 0..600, one message per connection in this window
+        lease_seconds: 300          # 60..3600, lease of a run (extended while it progresses)
+        scheduler:
+            enabled: false          # bootstrap: the schedule "nowo_dns_kit" (symfony/scheduler + cron-expression)
+            cron: '17 */6 * * *'
+    ui:                             # 0.2.0, optional pages
+        enabled: false              # bootstrap: needs snapshot.enabled, Twig, symfony/form, security-csrf, UiKit
+        path_prefix: /dns
+        layout: null                # Twig layout of the pages (null: UiKit's admin layout)
     security:                       # REQ-UI-002 canonical keys of the default access checker
         access_roles: [ROLE_ADMIN]
         access_checker: null        # null (role-based), allow_all (demos, needs allow_unauthenticated) or a service id
@@ -64,7 +84,7 @@ nowo_dns_kit:
         settings_roles: []          # Manage connections
 ```
 
-The snapshot, refresh and UI keys of contract section 15 arrive with 0.2.0; until then the strict tree refuses them.
+`ui.proxied_default` of contract section 15 waits for the write dialogs (0.3.0): the strict tree refuses dead keys.
 
 ## Settings table (REQ-RUNTIME-004)
 
@@ -81,7 +101,14 @@ settings never come from a database.
 | `outbound.max_response_bytes` | int 65536..67108864 | `8388608` | no | env or DB |
 | `outbound.retries` | int 0..5 | `2` | no | env or DB |
 | `outbound.max_backoff_seconds` | int 0..300 | `60` | no | env or DB |
+| `outbound.max_requests_per_second` | int 1..20 | `3` | no | env or DB |
 | `limits.max_connections_per_tenant` | int 1..100 | `10` | no | env or DB |
+| `limits.max_zones_per_connection` | int 1..10000 | `1000` | no | env or DB |
+| `limits.max_records_per_zone` | int 1..100000 | `10000` | no | env or DB |
+| `snapshot.tombstone_days` | int 0..365 | `30` | no | env or DB |
+| `snapshot.stale_after_hours` | int 1..720 | `24` | no | env or DB |
+| `refresh.debounce_seconds` | int 0..600 | `20` | no | env or DB |
+| `refresh.lease_seconds` | int 60..3600 | `300` | no | env or DB |
 | `zone_delete.require_no_records` | bool | `false` | no | env or DB (an invalid value is on) |
 | `audit.fail_mode` | enum log / strict | `log` | no | env or DB (an invalid value is `strict`) |
 | `secrets.keys` | map | — | **yes** | **env-only** (root encryption keys) |
@@ -98,6 +125,10 @@ settings never come from a database.
 | `actor_resolver` | service id | `null` | no | **env-only** (bootstrap) |
 | `settings_provider` | service id | `null` | no | **env-only** (bootstrap) |
 | `instance_settings.enabled` | bool | `false` | no | **env-only** (bootstrap) |
+| `snapshot.enabled` | bool | `false` | no | **env-only** (bootstrap: tables, refresh, reader) |
+| `refresh.queue` | enum auto / messenger / none | `auto` | no | **env-only** (bootstrap) |
+| `refresh.scheduler` | map | see above | no | **env-only** (bootstrap) |
+| `ui` | map | see above | no | **env-only** (bootstrap) |
 
 Tenant tokens are **not** settings (contract F9): no environment variable, no settings row, no fallback.
 
@@ -151,6 +182,47 @@ roles is respected) must include one of `access_roles`, then one of the permissi
 applies; the user must be the context's actor. Every permission list is empty by default (nobody). **It ignores the
 tenant**: a multi-tenant host must alias a membership-aware checker (`security.access_checker`).
 
+## Snapshot and refresh (0.2.0)
+
+`snapshot.enabled: true` maps three tables (`<prefix>dns_zone_snapshot`, `<prefix>dns_record_snapshot`,
+`<prefix>dns_refresh_state`; [INSTALLATION.md](INSTALLATION.md#reference-ddl)) and registers the refresher, the reader
+(`DnsSnapshotReaderInterface`), the commands `nowo:dns-kit:refresh` and `nowo:dns-kit:snapshot:purge`, and the
+Messenger handler. Writes then stamp the snapshot, accept `expectedVersion` and request a follow-up refresh.
+
+| Need | Configure |
+| --- | --- |
+| Refresh in the background | Messenger installed (`refresh.queue: auto`) and route `Nowo\DnsKitBundle\Bridge\Messenger\RefreshDnsConnection` to an **asynchronous** transport (`framework.messenger.routing`); run `messenger:consume` |
+| No Messenger | `refresh.queue: none` (or Messenger absent): requests are recorded; cron `bin/console nowo:dns-kit:refresh --all --requested` every minute or so |
+| Scheduled refresh of every tenant | `refresh.scheduler.enabled: true` (`symfony/scheduler`, `dragonmantank/cron-expression`), consume `scheduler_nowo_dns_kit`; or cron `nowo:dns-kit:refresh --all` |
+| Tombstone purge | cron `nowo:dns-kit:snapshot:purge` daily |
+| Removed connections | Messenger: route `Nowo\DnsKitBundle\Bridge\Messenger\PurgeDnsConnection` to an async transport; without Messenger: cron `nowo:dns-kit:connection:purge` (the Scheduler bridge runs it too) |
+
+**Routing (Messenger).** Route `RefreshDnsConnection` and `PurgeDnsConnection` to an **asynchronous** transport: with
+no routing, Messenger handles them synchronously and the refresh would run inside the web request that asked for it.
+Do not put the `doctrine_transaction` middleware on the bus that carries them: the kit refuses to call the provider
+inside a transaction (`LogicException`, REQ-RUNTIME-003 rule 9); the handler turns that into an unrecoverable failure
+so Messenger does not retry it in a loop.
+
+`refresh.queue: messenger` without a message bus, `refresh.scheduler.enabled` without Scheduler, Messenger or
+cron-expression, and `refresh.scheduler.enabled` with `refresh.queue: none` (the schedule sends messages) fail the
+container build with the reason.
+
+## Pages (0.2.0)
+
+`ui.enabled: true` (with `snapshot.enabled`) registers the pages; import their routes:
+
+```yaml
+# config/routes/nowo_dns_kit.yaml
+nowo_dns_kit:
+    resource: '@NowoDnsKitBundle/Resources/config/routes.php'
+```
+
+Put `ui.path_prefix` behind your firewall (`access_control` with `IS_AUTHENTICATED`); the pages deny by default
+through the access checker and its events ([USAGE.md](USAGE.md#pages)). They need `symfony/twig-bundle`,
+`symfony/form`, `symfony/security-csrf` and `nowo-tech/ui-kit-bundle` ^2.74 (`twig/extra-bundle` and
+`twig/string-extra` are requirements of the kit); a missing one fails the build with its name, and so does form CSRF
+protection switched off (`framework.csrf_protection`, `framework.form.csrf_protection`).
+
 ## Host ports
 
 | Port | Key | Default |
@@ -163,6 +235,8 @@ tenant**: a multi-tenant host must alias a membership-aware checker (`security.a
 | `DnsAuditSinkInterface` | `audit.sink` | AuditKit when installed, else a PSR-3 line (channel `dns_kit`) |
 | `DnsKitSettingsProviderInterface` | `settings_provider` | this configuration |
 | `DnsProviderInterface` | tag `nowo_dns_kit.provider` (autoconfigured) | Cloudflare |
+| `DnsRefreshQueueInterface` (0.2.0) | `refresh.queue` or alias | Messenger when a bus exists, else deferred |
+| `DnsSnapshotStoreInterface`, `DnsDataEraserInterface`, `DnsSleeperInterface` (0.2.0) | alias | DBAL / clock |
 
 ## Timeouts
 
@@ -180,12 +254,15 @@ child process (2 s). Write units replay at most three times with short jittered 
 - `doctrine.table_prefix` matches `[a-z][a-z0-9_]{0,15}` or is empty; ranges of every integer.
 - `secrets.box: null` needs `secrets.keys` and `secrets.current_key_id`; `doctrine_encrypt` needs DoctrineEncrypt;
   `instance_settings.enabled` needs Instance Settings.
+- `ui.enabled` and `refresh.scheduler.enabled` need `snapshot.enabled`; `refresh.scheduler.enabled` refuses
+  `refresh.queue: none`; `ui.enabled` needs form CSRF protection; `refresh.scheduler.cron` has five fields;
+  `ui.path_prefix` is empty or a path like `/dns`; the packages above for Messenger, Scheduler and the pages.
 
 ## Translations
 
 Domain `NowoDnsKitBundle`, locales en, es, it, fr, pt, de, nl, ca, eu, gl: `error.<DNS code>` (hints for the error
-codes), `error.reason.<reason>` (the `DnsValidationException` reasons) and `settings.*` (the Instance Settings
-section). Override a key in `translations/NowoDnsKitBundle.<locale>.yaml` of your application.
+codes), `error.reason.<reason>` (the `DnsValidationException` reasons), `settings.*` (the Instance Settings
+section) and `ui.*` (the 0.2.0 pages). Override a key in `translations/NowoDnsKitBundle.<locale>.yaml` of your application.
 
 ## Not configurable
 
