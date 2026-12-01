@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Read-only mapping of <prefix>dns_record_snapshot (0.2.0 snapshot; the prefix and the binary collations are added by SchemaMetadataListener). -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\DnsKitBundle\Infrastructure\Doctrine\SnapshotEntity\DnsRecordSnapshot" table="dns_record_snapshot" read-only="true">
+        <indexes>
+            <index name="dns_record_snapshot_lookup" columns="tenant_id,zone_snapshot_id,record_type,name_key"/>
+            <index name="dns_record_snapshot_connection" columns="connection_id"/>
+        </indexes>
+        <unique-constraints>
+            <unique-constraint name="dns_record_snapshot_zone_record" columns="zone_snapshot_id,provider_record_id"/>
+        </unique-constraints>
+        <id name="id" type="string" column="id" length="36"/>
+        <field name="tenantId" type="string" column="tenant_id" length="128"/>
+        <field name="connectionId" type="string" column="connection_id" length="36"/>
+        <field name="zoneSnapshotId" type="string" column="zone_snapshot_id" length="36"/>
+        <field name="providerRecordId" type="string" column="provider_record_id" length="64"/>
+        <field name="recordType" type="string" column="record_type" length="8"/>
+        <field name="name" type="string" column="name" length="253"/>
+        <field name="nameKey" type="string" column="name_key" length="253"/>
+        <field name="content" type="text" column="content"/>
+        <field name="ttl" type="integer" column="ttl"/>
+        <field name="proxied" type="boolean" column="proxied" nullable="true"/>
+        <field name="proxiable" type="boolean" column="proxiable"/>
+        <field name="priority" type="integer" column="priority" nullable="true"/>
+        <field name="comment" type="string" column="comment" length="100" nullable="true"/>
+        <field name="providerModifiedOn" type="datetime_immutable" column="provider_modified_on" nullable="true"/>
+        <field name="localWrittenAt" type="datetime_immutable" column="local_written_at" nullable="true"/>
+        <field name="seenGeneration" type="bigint" column="seen_generation"/>
+        <field name="version" type="integer" column="version"/>
+    </entity>
+</doctrine-mapping>

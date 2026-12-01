@@ -1870,12 +1870,34 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         max_response_bytes?: int|Param, // Default: 8388608
  *         retries?: int|Param, // Default: 2
  *         max_backoff_seconds?: int|Param, // Default: 60
+ *         max_requests_per_second?: int|Param, // Provider calls per second of one refresh run (pacing per connection). // Default: 3
  *     },
  *     limits?: array{
  *         max_connections_per_tenant?: int|Param, // Default: 10
+ *         max_zones_per_connection?: int|Param, // Default: 1000
+ *         max_records_per_zone?: int|Param, // Default: 10000
  *     },
  *     zone_delete?: array{
  *         require_no_records?: bool|Param, // Default: false
+ *     },
+ *     snapshot?: array{
+ *         enabled?: bool|Param, // Map the snapshot tables and register the refresh, the reader and their commands (bootstrap). // Default: false
+ *         tombstone_days?: int|Param, // Days a deleted zone stays as a tombstone (runtime setting). // Default: 30
+ *         stale_after_hours?: int|Param, // Hours after which the UI marks a snapshot as stale (runtime setting). // Default: 24
+ *     },
+ *     refresh?: array{
+ *         queue?: "auto"|"messenger"|"none"|Param, // auto (Messenger when a message bus exists), messenger, none (the next console / scheduled run picks requests up). // Default: "auto"
+ *         debounce_seconds?: int|Param, // Default: 20
+ *         lease_seconds?: int|Param, // Default: 300
+ *         scheduler?: array{
+ *             enabled?: bool|Param, // Register the schedule "nowo_dns_kit" (needs symfony/scheduler, symfony/messenger and dragonmantank/cron-expression). // Default: false
+ *             cron?: scalar|Param|null, // Default: "17 *\/6 * * *"
+ *         },
+ *     },
+ *     ui?: array{
+ *         enabled?: bool|Param, // Register the optional UiKit pages (import @NowoDnsKitBundle/Resources/config/routes.php; needs Twig, symfony/form, symfony/security-csrf and nowo-tech/ui-kit-bundle). // Default: false
+ *         path_prefix?: scalar|Param|null, // Default: "/dns"
+ *         layout?: scalar|Param|null, // Twig layout of the pages (null: UiKit's admin layout). // Default: null
  *     },
  *     security?: array{
  *         access_roles?: list<scalar|Param|null>,

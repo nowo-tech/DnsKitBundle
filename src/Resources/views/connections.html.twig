@@ -1,0 +1,53 @@
+{#
+  DNS connections (contract section 16): UiKit list scaffold. Variables: page (View\ListPage from
+  DnsKitPages::connections(): rows = arrays {id, view: ConnectionView, state: RefreshStateView|null, running, stale};
+  row actions Zones, Refresh (POST + CSRF), and with ManageConnections Check, Edit, Replace token, Remove (POST + CSRF
+  + version, behind a confirm)), notice (translation key or null), now.
+  Only the last four characters of a token are ever shown; the refresh state shows the last success, the last error
+  code and time, and whether a request is pending or a run is going on.
+#}
+{% extends '@NowoUiKit/page/list.html.twig' %}
+{% trans_default_domain 'NowoDnsKitBundle' %}
+
+{% block nowo_ui_list_filters %}
+    {{ include('@NowoDnsKit/_notice.html.twig', {notice: notice, bundle: page.bundle}) }}
+    {{ parent() }}
+{% endblock %}
+
+{% block nowo_ui_list_row %}
+    {% set _b = page.bundle %}
+    {% set _cell = nowo_ui_class('table_cell', _b) %}
+    {% set view = row.view %}
+    {% set state = row.state %}
+    <td class="{{ _cell }}" data-label="{{ 'ui.connection.label'|trans }}" data-required="1" data-testid="dns-connection-row">
+        <strong>{{ view.label }}</strong>
+        <span class="{{ nowo_ui_class('muted', _b) }}">{{ view.provider.value }}</span>
+    </td>
+    <td class="{{ _cell }}" data-label="{{ 'ui.connection.token'|trans }}">
+        <code class="{{ nowo_ui_class('code', _b) }}">••••{{ view.tokenLast4 }}</code>
+        {% if view.tokenExpiresOn %}<span class="{{ nowo_ui_class('muted', _b) }}">{{ 'ui.connection.expires'|trans({'%date%': view.tokenExpiresOn|date('Y-m-d')}) }}</span>{% endif %}
+    </td>
+    <td class="{{ _cell }}" data-label="{{ 'ui.connection.status'|trans }}">
+        <span class="{{ nowo_ui_class(view.status.value == 'active' ? 'badge_success' : 'badge_danger', _b) }}">{{ ('ui.connection_status.' ~ view.status.value)|trans }}</span>
+    </td>
+    <td class="{{ _cell }}" data-label="{{ 'ui.connection.scopes'|trans }}" data-nowo-ui-priority="2">
+        {% for scope, scope_state in view.scopes %}
+            <span class="{{ nowo_ui_class(scope_state.value == 'present' ? 'badge_success' : (scope_state.value == 'missing' ? 'badge_warning' : 'badge_neutral'), _b) }}" title="{{ ('ui.scope_state.' ~ scope_state.value)|trans }}">{{ ('ui.scope.' ~ scope)|trans }}: {{ ('ui.scope_state.' ~ scope_state.value)|trans }}</span>
+        {% else %}
+            <span class="{{ nowo_ui_class('muted', _b) }}">—</span>
+        {% endfor %}
+    </td>
+    <td class="{{ _cell }}" data-label="{{ 'ui.connection.refresh'|trans }}" data-testid="dns-refresh-state">
+        {% if state is null %}
+            <span class="{{ nowo_ui_class('badge_neutral', _b) }}">{{ 'ui.refresh_status.never'|trans }}</span>
+        {% else %}
+            <span class="{{ nowo_ui_class(row.running ? 'badge_info' : (state.status.value == 'ok' ? 'badge_success' : (state.status.value == 'failed' ? 'badge_danger' : 'badge_neutral')), _b) }}">{{ ('ui.refresh_status.' ~ (row.running ? 'running' : state.status.value))|trans }}</span>
+            {% if state.lastSuccessAt %}<span class="{{ nowo_ui_class('muted', _b) }}">{{ 'ui.refresh.last_success'|trans({'%date%': state.lastSuccessAt|date('Y-m-d H:i')}) }}</span>{% endif %}
+            {% if state.status.value == 'failed' and state.lastErrorCode %}
+                <span class="{{ nowo_ui_class('muted', _b) }}" data-testid="dns-refresh-error">{{ 'ui.refresh.last_error'|trans({'%code%': state.lastErrorCode, '%date%': state.lastErrorAt ? state.lastErrorAt|date('Y-m-d H:i') : '—'}) }} — {{ ('error.' ~ state.lastErrorCode)|trans }}</span>
+            {% endif %}
+            {% if state.requestedAt and not row.running %}<span class="{{ nowo_ui_class('badge_info', _b) }}">{{ 'ui.refresh.requested'|trans }}</span>{% endif %}
+        {% endif %}
+        {% if row.stale %}<span class="{{ nowo_ui_class('badge_warning', _b) }}">{{ 'ui.refresh.stale'|trans }}</span>{% endif %}
+    </td>
+{% endblock %}

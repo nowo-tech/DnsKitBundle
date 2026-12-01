@@ -17,11 +17,12 @@ deptrac:
       collectors:
         - type: classLike
           value: '^Nowo\\DnsKitBundle\\Application\\'
-    # UI: the console edge and the security edge (checkers, actor resolver, event names) inside Infrastructure\Symfony.
+    # UI: the console edge, the security edge (checkers, actor resolver, events) and, from 0.2.0, the optional pages
+    # (controller, forms, page factory, route loader) inside Infrastructure\Symfony.
     - name: UI
       collectors:
         - type: classLike
-          value: '^Nowo\\DnsKitBundle\\Infrastructure\\Symfony\\(Command|Security|Event)\\'
+          value: '^Nowo\\DnsKitBundle\\Infrastructure\\Symfony\\(Command|Security|Event|Controller|Form|Ui|Routing)\\'
     # DependencyInjection: the composition root (bundle class, configuration tree, service definitions, pass).
     - name: DependencyInjection
       collectors:
@@ -37,7 +38,7 @@ deptrac:
           must_not:
             - type: classLike
               value: '^Nowo\\DnsKitBundle\\Infrastructure\\Symfony\\'
-    # Bridges to optional packages (DoctrineEncrypt, AuditKit, Instance Settings).
+    # Bridges to optional packages (DoctrineEncrypt, AuditKit, Instance Settings, Messenger, Scheduler).
     - name: Bridge
       collectors:
         - type: classLike
@@ -79,6 +80,15 @@ deptrac:
       collectors:
         - type: classLike
           value: '^Nowo\\OutboundUrlGuardBundle\\'
+    # Optional page dependencies (0.2.0 UI): UiKit view models and Twig.
+    - name: UiKit
+      collectors:
+        - type: classLike
+          value: '^Nowo\\UiKitBundle\\'
+    - name: Twig
+      collectors:
+        - type: classLike
+          value: '^Twig\\'
     - name: PHPUnit
       collectors:
         - type: classLike
@@ -115,12 +125,15 @@ deptrac:
       - SymfonyContracts
       - Symfony
       - Doctrine
+      - UiKit
+      - Twig
     Bridge:
       - Domain
       - Application
       - Infrastructure
       - Psr
       - BridgedPackages
+      - Symfony
     Testing:
       - Domain
       - Application
@@ -143,5 +156,7 @@ deptrac:
       - TransactionDoctrine
       - OutboundUrlGuard
       - BridgedPackages
+      - UiKit
+      - Twig
   # Legacy public API that cannot change before 1.0.0 (REQ-ARCH-002 rule 3). Empty from the first release.
   skip_violations: {}

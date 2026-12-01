@@ -24,7 +24,8 @@ use function is_string;
  * actor ports and post-commit events.
  *
  * 0.1 ships the port, the Cloudflare adapter, connections, the services, the console commands and the provider
- * contract test kit; the snapshot, its refresh and the optional UI arrive in 0.2.
+ * contract test kit; 0.2 adds the snapshot (leased, chunked refresh with Messenger and Scheduler bridges, reader,
+ * tombstones, purges, tenant erasure) and the optional read-only UiKit pages.
  *
  * @author Héctor Franco Aceituno <hectorfranco@nowo.tech>
  * @copyright 2026 Nowo.tech
@@ -40,6 +41,9 @@ final class NowoDnsKitBundle extends AbstractBundle
     /** Doctrine mapping name. */
     public const MAPPING_NAME = 'NowoDnsKitBundle';
 
+    /** Doctrine mapping name of the snapshot tables (0.2.0, `snapshot.enabled`). */
+    public const SNAPSHOT_MAPPING_NAME = 'NowoDnsKitBundleSnapshot';
+
     protected string $extensionAlias = self::ALIAS;
 
     /**
@@ -51,7 +55,7 @@ final class NowoDnsKitBundle extends AbstractBundle
     }
 
     /**
-     * Adds the kit's pass (AuditKit sink switch).
+     * Adds the kit's pass (AuditKit sink, refresh queue and guard checker choices).
      */
     public function build(ContainerBuilder $container): void
     {
@@ -76,10 +80,14 @@ final class NowoDnsKitBundle extends AbstractBundle
         if (!$builder->hasExtension('doctrine')) {
             return;
         }
-        $manager = null;
-        $mapping = 'xml';
+        $manager  = null;
+        $mapping  = 'xml';
+        $snapshot = false;
         foreach ($builder->getExtensionConfig(self::ALIAS) as $config) {
             $doctrine = is_array($config) && is_array($config['doctrine'] ?? null) ? $config['doctrine'] : [];
+            if (is_array($config) && is_array($config['snapshot'] ?? null) && array_key_exists('enabled', $config['snapshot'])) {
+                $snapshot = $config['snapshot']['enabled'] === true;
+            }
             if (array_key_exists('entity_manager', $doctrine)) {
                 $manager = is_string($doctrine['entity_manager']) && $doctrine['entity_manager'] !== '' ? $doctrine['entity_manager'] : null;
             }
@@ -88,12 +96,22 @@ final class NowoDnsKitBundle extends AbstractBundle
             }
         }
         $manager ??= $this->defaultEntityManager($builder);
-        $builder->prependExtensionConfig('doctrine', ['orm' => ['entity_managers' => [$manager => ['mappings' => [self::MAPPING_NAME => [
+        $mappings = [self::MAPPING_NAME => [
             'type'      => $mapping,
             'dir'       => $mapping === 'xml' ? __DIR__ . '/Resources/config/doctrine' : __DIR__ . '/Infrastructure/Doctrine/Entity',
             'prefix'    => 'Nowo\DnsKitBundle\Infrastructure\Doctrine\Entity',
             'is_bundle' => false,
-        ]]]]]]);
+        ]];
+        if ($snapshot) {
+            // 0.2.0: the snapshot tables exist only for hosts that enable the snapshot (no new table otherwise).
+            $mappings[self::SNAPSHOT_MAPPING_NAME] = [
+                'type'      => $mapping,
+                'dir'       => $mapping === 'xml' ? __DIR__ . '/Resources/config/doctrine-snapshot' : __DIR__ . '/Infrastructure/Doctrine/SnapshotEntity',
+                'prefix'    => 'Nowo\DnsKitBundle\Infrastructure\Doctrine\SnapshotEntity',
+                'is_bundle' => false,
+            ];
+        }
+        $builder->prependExtensionConfig('doctrine', ['orm' => ['entity_managers' => [$manager => ['mappings' => $mappings]]]]);
     }
 
     /**

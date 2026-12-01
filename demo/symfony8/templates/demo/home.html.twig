@@ -5,7 +5,7 @@
 {% block nowo_ui_page_header %}
     {{ include(nowo_ui_partial('page_header'), {
         title: 'DNS Kit Bundle',
-        intro: 'DNS management for multi-tenant Symfony hosts: per-tenant provider connections with sealed API tokens, a provider port with a Cloudflare adapter, idempotent zone and record writes and post-commit events. Version 0.1.0 is console + services: this page lists the connections of the demo tenant and their zones, live from an in-memory fake of the Cloudflare API (no real token, no outbound request).',
+        intro: 'DNS management for multi-tenant Symfony hosts: per-tenant provider connections with sealed API tokens, a provider port with a Cloudflare adapter, idempotent zone and record writes and post-commit events. Version 0.2.0 adds the stored snapshot (leased refresh, tombstones) and the bundle\'s own pages: Connections and Zones in the menu. This page lists the connections of the demo tenant and their zones live from an in-memory fake of the Cloudflare API (no real token, no outbound request).',
     }) }}
 {% endblock %}
 
@@ -53,6 +53,15 @@
             {% endblock %}
         {% endembed %}
     {% endif %}
+
+    {% embed '@NowoUiKit/demo_platform/_section.html.twig' with {title: 'Bundle pages (0.2.0)', intro: 'Read from the snapshot, never from the provider on page load. Admin manages connections (Test connection, rename, replace the token, remove); viewer only reads. Refresh answers 202 and records a request: make refresh runs it.', kind: 'content', testid: 'demo-pages'} %}
+        {% block section_body %}
+            <ul class="nowo-ui-list">
+                <li><a class="nowo-ui-link" href="{{ path('nowo_dns_kit_connections') }}" data-testid="demo-pages-connections">Connections and refresh state</a></li>
+                <li><a class="nowo-ui-link" href="{{ path('nowo_dns_kit_zones') }}" data-testid="demo-pages-zones">Zones (search, filters, records)</a></li>
+            </ul>
+        {% endblock %}
+    {% endembed %}
 
     {% embed '@NowoUiKit/demo_platform/_section.html.twig' with {title: 'Console commands to try', intro: 'Run them inside the PHP container (make shell). The console builds system contexts for the tenant resolver\'s tenant (--tenant to choose another).', kind: 'content', testid: 'demo-commands', commands: commands} %}
         {% block section_body %}

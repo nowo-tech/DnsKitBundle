@@ -16,9 +16,10 @@
 
 ## Scope
 
-`nowo-tech/dns-kit-bundle` 0.1.x: the provider port and the Cloudflare adapter, tenant connections with sealed API
-tokens, the zone / record services, the write log, events and audit, and the console commands. It has no HTTP
-controller and no UI in 0.1.x (the 0.2.0 pages get their own immediate audit). The host owns its users, tenants,
+`nowo-tech/dns-kit-bundle` 0.2.x: the provider port and the Cloudflare adapter, tenant connections with sealed API
+tokens, the zone / record services, the write log, events and audit, the console commands, and (0.2.0, opt-in) the
+snapshot with its refresh and the read-only UiKit pages (`ui.enabled`). The pages get an **immediate** audit before
+the 0.2.0 tag (contract section 20). The host owns its users, tenants,
 permissions, plan gate, audit store and pages.
 
 ## Attack surface
@@ -27,6 +28,8 @@ permissions, plan gate, audit store and pages.
 | --- | --- | --- |
 | Application services (`DnsConnectionServiceInterface`, `DnsZoneServiceInterface`, `DnsRecordServiceInterface`) | Host code, with a `DnsCommandContext` | Guard first: tenant gate, then the access checker (deny by default) |
 | Console commands | Operators with shell access | System contexts (person check skipped, gate kept); token from a hidden prompt or STDIN |
+| Pages (0.2.0, `ui.enabled`) | Signed-in users behind the host's firewall | No user ⇒ the firewall's login / 401; guard and access checker on every action (deny by default) plus access-check events; CSRF Symfony form on every POST; ids restricted to UUIDs in the routes, foreign ids 404 |
+| Messenger messages (0.2.0) | The host's transport | Ids and the reason only (no token); the handler runs a system context: the tenant gate applies |
 | Outbound HTTP | The kit, to `api.cloudflare.com` only | Constant base URL, OutboundUrlGuard, no redirects, caps |
 | Provider answers | Cloudflare (or a man in the middle) | Decoded with caps, mapped field by field, provider messages never read |
 | Database rows | Anyone with database access | The token column holds only the sealed envelope |
@@ -46,6 +49,10 @@ permissions, plan gate, audit store and pages.
 | T9 | Slow or rate-limited provider ties up web workers | Denial of service | Idle timeout and total duration per call, no wait in a web request (429 answered at once with `Retry-After`), retries only in the console / Messenger, kill switch `outbound.enabled` | `CloudflareClientTest::aWebRequestNeverWaits` |
 | T10 | A key loss or rotation mistake | Every token unusable / misread as invalid | Old keys keep opening, `secrets:rotate`, a missing key id is `DNS_014` (connection kept), not `DNS_013` | `SecretBoxesTest`, `RotationAndRacesTest` |
 | T11 | Data leaks between requests in worker mode | Tenant or token crossing requests | Services hold configuration only; the token lives in a local variable for one call | `WorkerModeTest`, Igor, PHPStan FrankenPHP rules |
+| T12 | A page lets a person act beyond their permission (0.2.0) | Unauthorised connection changes or DNS disclosure | Deny by default; ManageConnections for every connection action, View for lists and Refresh; the services check again; a listener may only narrow or widen through the access-check events (a deny wins) | `UiPagesTest`, `SnapshotUnitTest::accessCheckEventsLetListenersGrantOrDenyAndDenyWins` |
+| T13 | Cross-site request forgery on the pages (0.2.0) | Removal, token replacement, refresh floods | Every POST is a Symfony form with its CSRF token (per action and connection); a refused token answers 422 | `UiPagesTest` (forged removal) |
+| T14 | A token shown or kept by a page (0.2.0) | Token disclosure | Password field always empty, never echoed after an error or a *Test connection*, `autocomplete="off"`; only `last4` displayed | `UiPagesTest` (page scan for the token) |
+| T15 | A refresh flood or overlapping runs (0.2.0) | Rate-limit exhaustion, inconsistent snapshot | The web action only requests (debounced, 202); one lease per connection; runs paced; caps on zones and records | `SnapshotRefreshTest`, `SnapshotRacesTest` |
 
 ## Mitigations
 
@@ -111,6 +118,10 @@ npm packages. The HTTP stack is Symfony HttpClient; the guard is `nowo-tech/outb
 - **Request bodies in traces**: a record's content (TXT included, never the token) is an argument of the client's
   frames; error trackers that capture trace arguments see it.
 - **`Testing\FakeCloudflareApi` ships in `src/Testing`** (`@internal`, never registered as a service by the bundle).
+- **The snapshot shows TXT content in clear** to anyone with `View` (Q-DNS-6 hashes it in events and audit only):
+  verification or DKIM material in TXT records is readable by the tenant's viewers, as it is in public DNS.
+- **The pages trust the firewall for authentication** and the access checker for authorisation: the default checker
+  ignores the tenant; a multi-tenant host must alias a membership-aware checker before enabling the pages.
 
 ## Host-side hardening
 
@@ -121,6 +132,9 @@ npm packages. The HTTP stack is Symfony HttpClient; the guard is `nowo-tech/outb
 - Give Cloudflare tokens the narrowest permissions ([CLOUDFLARE.md](CLOUDFLARE.md)).
 - Multi-tenant hosts: alias a membership-aware access checker; the default one checks roles, never the tenant.
 - Hosts serving HTTP from the `cli` SAPI (RoadRunner, Swoole, ReactPHP): set `outbound.backoff: never`.
+- Route the refresh message (`RefreshDnsConnection`) to an asynchronous transport: on a synchronous one the run
+  happens inside the request that asked for it.
+- Put `ui.path_prefix` behind `access_control` (`IS_AUTHENTICATED`) in addition to the kit's own checks.
 
 ## Release security checklist (12.4.1)
 

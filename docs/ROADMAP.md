@@ -20,6 +20,7 @@ chunked fetch-first refresh with a Messenger handler (the web action enqueues, 2
 connection, the snapshot reader, zone tombstones for 30 days and their purge, `connection:purge`, `tenant:erase`,
 `expectedVersion` checks on the snapshot rows, and the optional read-only UiKit UI (connections with *Test
 connection*, zone list and detail, refresh state) with its access-check events. Immediate audit: the permissions UI.
+Built in the 0.2.0 draft PR; its deviations are listed in [CONTRACT.md section 25](CONTRACT.md#25-020-build-deviations).
 
 ## 0.3.0
 

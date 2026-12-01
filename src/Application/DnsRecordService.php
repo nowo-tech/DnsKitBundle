@@ -22,8 +22,10 @@ use Nowo\DnsKitBundle\Domain\Exception\DnsKitException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsNotFoundException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsProviderResponseException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsValidationException;
+use Nowo\DnsKitBundle\Domain\Exception\StaleDnsRecordException;
 use Nowo\DnsKitBundle\Domain\Model\WriteLogEntry;
 use Nowo\DnsKitBundle\Domain\Port\DnsProviderInterface;
+use Nowo\DnsKitBundle\Domain\Port\DnsSnapshotStoreInterface;
 use Nowo\DnsKitBundle\Domain\Value\ConnectionId;
 use Nowo\DnsKitBundle\Domain\Value\DnsApiToken;
 use Nowo\DnsKitBundle\Domain\Value\DnsSubjectRef;
@@ -49,6 +51,8 @@ final readonly class DnsRecordService implements DnsRecordServiceInterface
         private ConnectionAccess $access,
         private DnsWriteExecutor $writes,
         private ClockInterface $clock,
+        private ?DnsSnapshotStoreInterface $snapshot = null,
+        private ?DnsSnapshotRefresher $refresher = null,
     ) {
     }
 
@@ -102,8 +106,11 @@ final readonly class DnsRecordService implements DnsRecordServiceInterface
             throw $e;
         }
 
-        $conflict = $this->writes->succeed($ticket, $zone, $created->id, $already ? WriteLogEntry::ALREADY_EXISTED : null);
+        $snapshot = $this->snapshot;
+        // @igor-ignore - a DBAL store write inside the unit (one call per attempt), not a change of the service.
+        $conflict = $this->writes->succeed($ticket, $zone, $created->id, $already ? WriteLogEntry::ALREADY_EXISTED : null, null, $snapshot instanceof DnsSnapshotStoreInterface ? fn () => $snapshot->writeRecord($context->tenant, $connection, $created, $this->clock->now()) : null);
         $this->writes->publish(new DnsRecordCreated($context->tenant, $context->actor, $connection, $this->clock->now(), $zone, $created->id, $created->type, $created->name, $created->values(), $already, !$conflict instanceof ConcurrencyConflict));
+        $this->refresher?->followUp($context->tenant, $connection);
         if ($conflict instanceof ConcurrencyConflict) {
             throw $conflict;
         }
@@ -117,13 +124,12 @@ final readonly class DnsRecordService implements DnsRecordServiceInterface
     public function update(DnsCommandContext $context, ConnectionId $connection, ProviderZoneId $zone, ProviderRecordId $record, RecordPatch $patch, ?int $expectedVersion = null): RecordWriteResult
     {
         $this->guard->authorize($context, DnsPermission::Edit, new DnsSubjectRef($connection, $zone, $record));
-        if ($expectedVersion !== null) {
-            throw new DnsValidationException('expected_version_unsupported');
-        }
+        $this->versionSupported($expectedVersion);
         if ($patch->isEmpty()) {
             throw new DnsValidationException('patch_empty');
         }
-        $stored   = $this->access->loadActive($context, $connection);
+        $stored = $this->access->loadActive($context, $connection);
+        $this->assertVersion($context, $connection, $zone, $record, $expectedVersion);
         $provider = $this->providers->get($stored->provider);
         $this->writes->assertNoTransaction();
         $token = $this->access->open($stored);
@@ -146,7 +152,10 @@ final readonly class DnsRecordService implements DnsRecordServiceInterface
             throw $e;
         }
 
-        $conflict = $this->writes->succeed($ticket, $zone, $record, null, $current->type);
+        $snapshot = $this->snapshot;
+        // @igor-ignore - a DBAL store write inside the unit (one call per attempt), not a change of the service.
+        $conflict = $this->writes->succeed($ticket, $zone, $record, null, $current->type, $snapshot instanceof DnsSnapshotStoreInterface ? fn () => $snapshot->writeRecord($context->tenant, $connection, $updated, $this->clock->now()) : null);
+        $this->refresher?->followUp($context->tenant, $connection);
         $this->writes->publish(new DnsRecordUpdated($context->tenant, $context->actor, $connection, $this->clock->now(), $zone, $record, $current->type, $current->name, $updated->values(), $current->values(), $this->changed($current, $updated), !$conflict instanceof ConcurrencyConflict));
         if ($conflict instanceof ConcurrencyConflict) {
             throw $conflict;
@@ -161,10 +170,9 @@ final readonly class DnsRecordService implements DnsRecordServiceInterface
     public function delete(DnsCommandContext $context, ConnectionId $connection, ProviderZoneId $zone, ProviderRecordId $record, ?int $expectedVersion = null): RecordWriteResult
     {
         $this->guard->authorize($context, DnsPermission::Delete, new DnsSubjectRef($connection, $zone, $record));
-        if ($expectedVersion !== null) {
-            throw new DnsValidationException('expected_version_unsupported');
-        }
-        $stored   = $this->access->loadActive($context, $connection);
+        $this->versionSupported($expectedVersion);
+        $stored = $this->access->loadActive($context, $connection);
+        $this->assertVersion($context, $connection, $zone, $record, $expectedVersion);
         $provider = $this->providers->get($stored->provider);
         $this->writes->assertNoTransaction();
         $token = $this->access->open($stored);
@@ -191,13 +199,41 @@ final readonly class DnsRecordService implements DnsRecordServiceInterface
             throw $e;
         }
 
-        $conflict = $this->writes->succeed($ticket, $zone, $record, $gone ? WriteLogEntry::ALREADY_GONE : null, $current->type);
+        $snapshot = $this->snapshot;
+        // @igor-ignore - a DBAL store write inside the unit (one call per attempt), not a change of the service.
+        $conflict = $this->writes->succeed($ticket, $zone, $record, $gone ? WriteLogEntry::ALREADY_GONE : null, $current->type, $snapshot instanceof DnsSnapshotStoreInterface ? fn () => $snapshot->removeRecord($context->tenant, $connection, $zone, $record, $this->clock->now()) : null);
+        $this->refresher?->followUp($context->tenant, $connection);
         $this->writes->publish(new DnsRecordDeleted($context->tenant, $context->actor, $connection, $this->clock->now(), $zone, $record, $current->type, $current->name, $current->values(), $gone, !$conflict instanceof ConcurrencyConflict));
         if ($conflict instanceof ConcurrencyConflict) {
             throw $conflict;
         }
 
         return new RecordWriteResult(DnsAction::RecordDeleted, $zone, $record, null, false, $gone);
+    }
+
+    /**
+     * Refuses a version check while the snapshot is off (no row to compare: refusing is safer than ignoring it).
+     *
+     * @throws DnsValidationException `expected_version_unsupported`
+     */
+    private function versionSupported(?int $expectedVersion): void
+    {
+        if ($expectedVersion !== null && !$this->snapshot instanceof DnsSnapshotStoreInterface) {
+            throw new DnsValidationException('expected_version_unsupported');
+        }
+    }
+
+    /**
+     * A stale form is refused before any provider call (contract section 10): the record's snapshot row must still
+     * have the version the form read.
+     *
+     * @throws StaleDnsRecordException
+     */
+    private function assertVersion(DnsCommandContext $context, ConnectionId $connection, ProviderZoneId $zone, ProviderRecordId $record, ?int $expectedVersion): void
+    {
+        if ($expectedVersion !== null && $this->snapshot?->recordVersion($context->tenant, $connection, $zone, $record) !== $expectedVersion) {
+            throw new StaleDnsRecordException();
+        }
     }
 
     /**

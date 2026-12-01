@@ -1,0 +1,24 @@
+{#
+  Add a connection / rename it / replace its token (contract sections 12.1 and 16): UiKit form scaffold (primary action
+  first, then Cancel). Variables: page (View\FormPage from DnsKitPages::connectionForm()), check (TokenCheck of
+  *Test connection*, or null). The token field is always empty and never echoed; a test stores nothing, so the token
+  is typed again to save it.
+#}
+{% extends '@NowoUiKit/page/form.html.twig' %}
+{% trans_default_domain 'NowoDnsKitBundle' %}
+
+{% block nowo_ui_form_body %}
+    {% if check %}
+        {% set _b = page.bundle %}
+        <section class="{{ nowo_ui_class(check.status.value == 'active' ? 'flash_success' : 'flash_error', _b) }}" role="status" data-testid="dns-test-result">
+            <p><strong>{{ ('ui.token_status.' ~ check.status.value)|trans }}</strong>{% if check.expiresOn %} — {{ 'ui.connection.expires'|trans({'%date%': check.expiresOn|date('Y-m-d')}) }}{% endif %}</p>
+            <ul class="{{ nowo_ui_class('muted', _b) }}">
+                {% for scope, scope_state in check.scopes %}
+                    <li>{{ ('ui.scope.' ~ scope)|trans }}: {{ ('ui.scope_state.' ~ scope_state.value)|trans }}</li>
+                {% endfor %}
+            </ul>
+            <p>{{ 'ui.connection.test_retype'|trans }}</p>
+        </section>
+    {% endif %}
+    {{ parent() }}
+{% endblock %}

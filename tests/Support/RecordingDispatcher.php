@@ -20,4 +20,25 @@ final class RecordingDispatcher implements EventDispatcherInterface
 
         return $event;
     }
+
+    /**
+     * The events of a class.
+     *
+     * @template T of object
+     *
+     * @param class-string<T> $class
+     *
+     * @return list<T>
+     */
+    public function ofClass(string $class): array
+    {
+        $found = [];
+        foreach ($this->events as $event) {
+            if ($event instanceof $class) {
+                $found[] = $event;
+            }
+        }
+
+        return $found;
+    }
 }

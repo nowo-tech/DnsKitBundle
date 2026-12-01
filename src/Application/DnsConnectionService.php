@@ -20,6 +20,7 @@ use Nowo\DnsKitBundle\Domain\Exception\DnsNotFoundException;
 use Nowo\DnsKitBundle\Domain\Exception\StaleDnsRecordException;
 use Nowo\DnsKitBundle\Domain\Model\ConnectionRecord;
 use Nowo\DnsKitBundle\Domain\Port\DnsConnectionStoreInterface;
+use Nowo\DnsKitBundle\Domain\Port\DnsDataEraserInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsIdGeneratorInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsKitSettingsProviderInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsSecretBoxInterface;
@@ -30,6 +31,7 @@ use Nowo\DnsKitBundle\Domain\Value\DnsApiToken;
 use Nowo\DnsKitBundle\Domain\Value\DnsSubjectRef;
 use Nowo\DnsKitBundle\Domain\Value\ProviderKey;
 use Nowo\DnsKitBundle\Domain\Value\SecretContext;
+use Nowo\TransactionContract\ConcurrencyConflict;
 use Psr\Clock\ClockInterface;
 use SensitiveParameter;
 
@@ -56,6 +58,8 @@ final readonly class DnsConnectionService implements DnsConnectionServiceInterfa
         private DnsKitSettingsProviderInterface $settings,
         private DnsIdGeneratorInterface $ids,
         private ClockInterface $clock,
+        private ?DnsDataEraserInterface $eraser = null,
+        private ?DnsSnapshotMaintenance $maintenance = null,
     ) {
     }
 
@@ -140,10 +144,30 @@ final readonly class DnsConnectionService implements DnsConnectionServiceInterfa
         $this->writes->assertNoTransaction();
         $current = $this->access->load($context, $id);
         $this->assertVersion($current, $expectedVersion);
-        if (!$this->runner->write(fn (): bool => $this->connections->delete($context->tenant, $id, $expectedVersion))) {
+        $eraser = $this->eraser;
+        if (!$eraser instanceof DnsDataEraserInterface || !$this->maintenance instanceof DnsSnapshotMaintenance) {
+            if (!$this->runner->write(fn (): bool => $this->connections->delete($context->tenant, $id, $expectedVersion))) {
+                throw $this->connections->find($context->tenant, $id) instanceof ConnectionRecord ? new StaleDnsRecordException() : new DnsNotFoundException();
+            }
+            $this->writes->publish(new DnsConnectionRemoved($context->tenant, $context->actor, $id, $this->clock->now(), $current->provider));
+
+            return;
+        }
+
+        // 0.2.0 (contract section 10): mark removing (version), then delete the snapshot in chunks and the row; an
+        // interrupted removal stays "removing" (not found everywhere) and `connection:purge` finishes it.
+        $now = $this->clock->now();
+        if (!$this->runner->write(static fn (): bool => $eraser->markRemoving($context->tenant, $id, $expectedVersion, $now))) {
             throw $this->connections->find($context->tenant, $id) instanceof ConnectionRecord ? new StaleDnsRecordException() : new DnsNotFoundException();
         }
 
+        try {
+            $this->maintenance->purgeConnection($context->tenant, $id);
+        } catch (ConcurrencyConflict $conflict) {
+            $this->writes->publish(new DnsConnectionRemoved($context->tenant, $context->actor, $id, $this->clock->now(), $current->provider));
+
+            throw new ConcurrencyConflict($conflict->attempts, $conflict->kind, null, $conflict, true);
+        }
         $this->writes->publish(new DnsConnectionRemoved($context->tenant, $context->actor, $id, $this->clock->now(), $current->provider));
     }
 

@@ -22,4 +22,18 @@ final class RecordingLogger extends AbstractLogger
     {
         $this->records[] = ['level' => $level, 'message' => (string) $message, 'context' => $context];
     }
+
+    /**
+     * Whether a line with the message was logged.
+     */
+    public function has(string $message): bool
+    {
+        foreach ($this->records as $record) {
+            if ($record['message'] === $message) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

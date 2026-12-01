@@ -6,7 +6,7 @@ COMPOSE_BIN := $(shell docker compose version >/dev/null 2>&1 && echo "docker co
 COMPOSE     := $(COMPOSE_BIN) -f $(COMPOSE_FILE)
 SERVICE_PHP := php
 
-.PHONY: help up down restart build install shell logs setup db-schema cache-clear update-bundle update-deps ensure-up test test-coverage verify release-check seed test-e2e demo-screenshots
+.PHONY: help up down restart build install shell logs setup db-schema cache-clear update-bundle update-deps ensure-up test test-coverage verify release-check seed refresh test-e2e demo-screenshots
 
 help:
 	@echo "DNS Kit Bundle Demo - Symfony 8"
@@ -27,7 +27,8 @@ help:
 	@echo "  make release-check update-bundle, test and the HTTP 200 check (REQ-DEMO-007)"
 	@echo "  make test-coverage Same as test (the demo has no PHPUnit suite)"
 	@echo "  make verify       HTTP 200 on / (demo must be up)"
-	@echo "  make seed         Add the demo connection (a random fake token piped into connection:add; idempotent)"
+	@echo "  make seed         Add the demo connection (a random fake token piped into connection:add; idempotent) and refresh its snapshot"
+	@echo "  make refresh      Run the recorded refresh requests (nowo:dns-kit:refresh --all --requested)"
 	@echo "  make test-e2e     Playwright e2e against the running demo (official Playwright image, REQ-DEMO-013)"
 	@echo "  make demo-screenshots Refresh docs/images/demo/*.webp from the running demo"
 	@echo ""
@@ -119,3 +120,8 @@ verify:
 # fake Cloudflare API accepts any token. A second run finds the label taken and changes nothing.
 seed: ensure-up
 	@$(COMPOSE) exec -T $(SERVICE_PHP) sh -c 'php -r "echo \"demo_\", bin2hex(random_bytes(20)), PHP_EOL;" | php bin/console nowo:dns-kit:connection:add "Demo Cloudflare" --actor=admin --no-interaction' || echo "The demo connection already exists."
+	@$(COMPOSE) exec -T $(SERVICE_PHP) php bin/console nowo:dns-kit:refresh --all
+
+# 0.2.0: runs the refresh requests recorded by the Refresh button (the demo has no Messenger; a host would cron it).
+refresh: ensure-up
+	$(COMPOSE) exec -T $(SERVICE_PHP) php bin/console nowo:dns-kit:refresh --all --requested

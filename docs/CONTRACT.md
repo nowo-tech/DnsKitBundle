@@ -5,7 +5,8 @@ section "Answers"); Symfony Beacon cross-checked the contract and agreed, and as
 stay documented as a later option ([ROADMAP.md](ROADMAP.md)). Requested by Symfony Beacon, spec
 `270-cloudflare-domains` (branch `release/1.185.0`, commit `9a3906d7a`), tasks T001 (block A) and T007 (block B). The
 0.1.0 build (slice S1) follows this text; its deviations, with their reasons, are listed in
-[section 24](#24-010-build-deviations). The owner registers the package on Packagist before the first tag.
+[section 24](#24-010-build-deviations); the 0.2.0 build (slice S2) follows it too, with the deviations of
+[section 25](#25-020-build-deviations). The owner registers the package on Packagist before the first tag.
 
 Anything marked **(to verify against the Cloudflare docs)** comes from memory of the Cloudflare API v4 and must be
 checked against the current reference before S1 is built. Nothing here was browsed.
@@ -39,6 +40,7 @@ checked against the current reference before S1 is built. Nothing here was brows
 - [22. Risks](#22-risks)
 - [23. Beacon conflicts and notes (relay to Beacon)](#23-beacon-conflicts-and-notes-relay-to-beacon)
 - [24. 0.1.0 build deviations](#24-010-build-deviations)
+- [25. 0.2.0 build deviations](#25-020-build-deviations)
 
 ## Summary (10 lines)
 
@@ -815,3 +817,26 @@ Items left for 0.2.0 (contract sections 9, 16, 20 S2): the snapshot tables and r
 Messenger handler and Scheduler bridge, tombstones and their purge, `connection:purge`, `tenant:erase`, pacing, the
 read-only UiKit UI with its access-check events, and the HttpLog naming bridge. Later (Beacon, 2026-12-02): an
 optional BIND export before a zone delete (Q-DNS-3 b).
+
+## 25. 0.2.0 build deviations
+
+What slice S2 (0.2.0: sections 9, 10, 13, 15 and 16) does differently from the text above, and why. Items D10, D12,
+D16, D17 and the 0.2.0 parts of D3, D7 and D9 of section 24 are closed by this slice.
+
+| # | Section | Contract | 0.2.0 | Reason |
+|---|---|---|---|---|
+| E1 | 6.1, 15 | Snapshot tables part of the mapping | Mapped (second mapping `NowoDnsKitBundleSnapshot`) and served only with `snapshot.enabled: true` | A minor release adds no table to hosts that do not use the snapshot |
+| E2 | 6.2 | `data` JSON on record rows; `registrar_expires_on` a date; provider ids 32 | No `data` column (the canonical content text carries CAA / SRV parts); expiry `datetime_immutable`; provider ids 64 like the write log; comments cut to 100 characters | One content form to compare and show; the kit's instant helpers; the same id rules everywhere |
+| E3 | 6.1, 9.2 | Microseconds; skip rows with `local_written_at > fetch_started_at` | Seconds; skip at `>=` (same second counts as after) | DBAL instants are stored to the second on every platform; the comparison errs on keeping the write |
+| E4 | 9.2 steps 3-4 | Fetch everything, then apply | Zone list first, then zone by zone: fetch its enrichments and records (no transaction), apply them, sweep them | Bounded memory (one zone's records at a time); every apply still follows a complete fetch of what it applies, and a failed fetch never sweeps |
+| E5 | 9.2 step 4 | Skip rows written after the fetch start | A zone written locally after the fetch start is skipped as a whole (zone row, records and their sweep); record writes mark their zone | A deleted record leaves no row to stamp: only the zone mark keeps a run from re-inserting it |
+| E6 | 9.1 | Debounce by `requested_at` | The lease clears `requested_at`; a request during a run sends no message and the run sends one follow-up at its end | One message per connection and no request lost to a running fetch |
+| E7 | 9.2 | Refresh retries transient errors 2× | The client's retries (console / Messenger only, `outbound.retries`) are the only ones | One retry policy per call; a failed run is retried by the next request or schedule |
+| E8 | 8 | Refresher `request`, `refreshNow`, `refreshTenant` | Plus `refreshAll()`, `enqueueAll()` and `followUp()` on the concrete `DnsSnapshotRefresher` (console, Scheduler bridge, writes) | Operator and bridge entry points stay out of the host-facing interface |
+| E9 | 13 | `DnsSnapshotRefreshed` with audit | Event only; `dns.snapshot.refresh_failed` is audited | A good run changes nothing at the provider (the audit lists keys of section 13) |
+| E10 | 13, 16 | Access-check events for the UI | Dispatched for **every** person check (services and pages) by the guard's event-dispatching checker; names `nowo_dns_kit.{connection,zone,record}_access_check` | One decision point: a page and the service it calls cannot disagree |
+| E11 | 15 | `ui.proxied_default` | Not added; `ui.layout`, `refresh.queue` added | The write dialogs (0.3.0) use it; dead keys are refused (D12) |
+| E12 | 16 | FormKit forms, dialogs loaded on demand, e2e per profile | Symfony forms rendered through the host's / UiKit's form theme (FormKit not required); no dialogs (no write dialogs); profiles covered by kernel functional tests (`UiPagesTest`), the demo e2e covers the pages | Fewer required packages for an optional UI; the dialogs arrive with the 0.3.0 writes |
+| E13 | 16 | `#[AsWriteUnit]` on relabel / remove actions | No `#[AsWriteUnit]` in the pages | The services own their units and refuse to run inside a host transaction (D8) |
+| E14 | 16 | Zone detail as a show page | A list page of the zone's records with the zone facts above them | Records need the list's filters and paging |
+

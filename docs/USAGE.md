@@ -8,6 +8,8 @@
 - [Contexts and idempotency](#contexts-and-idempotency)
 - [Errors](#errors)
 - [Events and audit](#events-and-audit)
+- [Snapshot and refresh](#snapshot-and-refresh)
+- [Pages](#pages)
 - [Console reference](#console-reference)
 - [Provider contract test kit](#provider-contract-test-kit)
 - [Testing your host](#testing-your-host)
@@ -19,8 +21,10 @@
 - **Connection**: a label (unique per tenant) and a sealed provider token. `ConnectionView` shows the label, provider,
   `tokenLast4`, token status and expiry, scopes (`present` / `missing` / `unknown`), accounts and version.
 - **Context** (`DnsCommandContext`): tenant, actor, `system` flag and optional idempotency key of a call.
-- **Provider** (`DnsProviderInterface`): Cloudflare in 0.1.0; capabilities tell what a provider supports.
-- Zones and records are **live** in 0.1.0 (provider ids); the 0.2.0 snapshot adds stored zones and records.
+- **Provider** (`DnsProviderInterface`): Cloudflare; capabilities tell what a provider supports.
+- Zones and records are **live** through the zone / record services (provider ids). With `snapshot.enabled` (0.2.0)
+  the kit also keeps a **snapshot** of each connection's zones and records that pages read without calling the
+  provider ([Snapshot and refresh](#snapshot-and-refresh)).
 
 ## Standard Symfony host
 
@@ -191,6 +195,80 @@ public function onRecordCreated(DnsRecordCreated $event): void
 Each event also becomes a `DnsAuditEntry` (`dns.connection.added`, `dns.zone.deleted`, `dns.record.updated`, …) sent to
 `DnsAuditSinkInterface`; an audit failure is logged, or rethrown with `audit.fail_mode: strict`.
 
+## Snapshot and refresh
+
+With `snapshot.enabled: true` ([CONFIGURATION.md](CONFIGURATION.md#snapshot-and-refresh-020)):
+
+```php
+use Nowo\DnsKitBundle\Application\DnsSnapshotReaderInterface;
+use Nowo\DnsKitBundle\Application\DnsSnapshotRefresherInterface;
+use Nowo\DnsKitBundle\Domain\Dto\PageRequest;
+use Nowo\DnsKitBundle\Domain\Dto\RecordFilter;
+use Nowo\DnsKitBundle\Domain\Dto\ZoneFilter;
+
+// A web action: record the request and answer 202 at once (never a refresh inside the request).
+$refresher->request($context, $connectionId);
+
+// Pages: read the stored snapshot (View; tenant-scoped; no provider call).
+$zones   = $reader->zones($context, new ZoneFilter(search: 'shop', expiringWithinDays: 30), new PageRequest(1, 50));
+$zone    = $reader->zone($context, $zones->items[0]->id);                 // ZoneSnapshotView (gaps, tombstone, version)
+$records = $reader->records($context, $zone->id, new RecordFilter(RecordType::TXT));
+$states  = $reader->connectionStates($context);                           // connection id => RefreshStateView
+
+// A stale form is refused before any provider call.
+$records->delete($context, $connectionId, $zone->providerZoneId, $recordId, $recordView->version);
+```
+
+- **Who runs a refresh**: the Messenger handler (`RefreshDnsConnection`, route it to an async transport), the
+  Scheduler bridge (`refresh.scheduler`), or `nowo:dns-kit:refresh`. `refreshNow()` is for those runners only.
+- **What a run does**: takes the connection's lease (another run is skipped), fetches zones, enrichments and records
+  paced at `outbound.max_requests_per_second`, applies them zone by zone, sweeps what disappeared (records deleted,
+  zones kept as tombstones for `snapshot.tombstone_days`) and records the result; a failure keeps the snapshot and
+  stores the code, time and phase (`RefreshStateView`).
+- **After a write**: the write updates the snapshot in its own unit and requests a debounced follow-up refresh.
+- **DDD hosts** read through `DnsSnapshotReaderInterface`; the entities `Infrastructure\Doctrine\SnapshotEntity\*`
+  are a read-only mapping for schema tools and standard hosts' own queries.
+
+## Pages
+
+`ui.enabled: true` and the routes imported ([CONFIGURATION.md](CONFIGURATION.md#pages-020)) give, under
+`ui.path_prefix` (default `/dns`):
+
+| Route | Page | Permission |
+| --- | --- | --- |
+| `nowo_dns_kit_connections` | connections, their refresh state (last success, last error code and time, pending, stale) | View |
+| `nowo_dns_kit_connection_new` | add a connection; *Test connection* checks the token without storing it | ManageConnections |
+| `nowo_dns_kit_connection_edit` / `_token` | rename / replace the token (version checked) | ManageConnections |
+| `nowo_dns_kit_connection_check` / `_remove` (POST) | check the token again / remove (version) | ManageConnections |
+| `nowo_dns_kit_connection_refresh` (POST) | request a refresh: **202** | View |
+| `nowo_dns_kit_zones` | zones: search, connection, status, expiring in 30 days, deleted; flags | View |
+| `nowo_dns_kit_zone` | a zone's facts and records (search, type); *Open in Cloudflare* | View |
+
+No signed-in user ⇒ your firewall's login or 401; a gated tenant ⇒ 403 "not included in your plan"; a refused
+permission ⇒ 403; an unknown or foreign id ⇒ 404; every POST carries its CSRF token. The pages use UiKit's layout
+(`ui.layout` to choose another one) and the `NowoDnsKitBundle` translations (10 locales).
+
+### Access-check events
+
+Every person check (pages and services) dispatches an event after your access checker answered:
+
+```php
+use Nowo\DnsKitBundle\Infrastructure\Symfony\Event\DnsKitEvents;
+use Nowo\DnsKitBundle\Infrastructure\Symfony\Event\ZoneAccessCheckEvent;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+
+#[AsEventListener(DnsKitEvents::ZONE_ACCESS_CHECK)]
+public function onZone(ZoneAccessCheckEvent $event): void
+{
+    if ($event->subject?->zone?->value === 'locked-zone-id') {
+        $event->deny();   // a deny wins over any grant
+    }
+}
+```
+
+`CONNECTION_ACCESS_CHECK` (a connection or the whole area), `ZONE_ACCESS_CHECK`, `RECORD_ACCESS_CHECK`; each carries
+the permission, tenant, actor, subject and the checker's answer (`defaultGranted`).
+
 ## Console reference
 
 | Command | What | Exit |
@@ -201,7 +279,11 @@ Each event also becomes a `DnsAuditEntry` (`dns.connection.added`, `dns.zone.del
 | `nowo:dns-kit:connection:remove <id> --expected-version=N [--tenant]` | removes a connection | 0 / 1 |
 | `nowo:dns-kit:zones:list <connection> [--cursor] [--tenant]` | one page of zones, live | 0 / 1 |
 | `nowo:dns-kit:secrets:rotate [--batch=100]` | re-seals tokens under the current key | 0 / 1 when some were not re-sealed |
-| `nowo:dns-kit:schema-check` | tables and columns in place | 0 / 1 |
+| `nowo:dns-kit:schema-check` | tables and columns in place (the snapshot tables too when enabled) | 0 / 1 |
+| `nowo:dns-kit:refresh [<id>] [--tenant] [--all] [--requested]` (0.2.0) | runs refreshes now: one connection, a tenant, every connection (`--all`), or those with a pending request | 0 / 1 when a run failed |
+| `nowo:dns-kit:snapshot:purge` (0.2.0) | deletes tombstones older than `snapshot.tombstone_days` | 0 / 1 on a lock conflict |
+| `nowo:dns-kit:connection:purge` (0.2.0) | finishes interrupted connection removals | 0 / 1 on a lock conflict |
+| `nowo:dns-kit:tenant:erase <tenant> --force` (0.2.0) | deletes every row of a tenant, in chunks | 0 / 1 |
 
 ```bash
 printf '%s\n' "$CLOUDFLARE_TOKEN" | bin/console nowo:dns-kit:connection:add "Main" --tenant=acme --actor=ops --no-interaction

@@ -1,0 +1,6 @@
+{#- A notice above a list (translated key of the NowoDnsKitBundle domain): role=status; refused / failed notices are
+    alerts. Variables: notice (key or null), bundle. -#}
+{% if notice %}
+    {% set _alert = notice starts with 'error.' or notice in ['ui.notice.csrf', 'ui.notice.conflict'] %}
+    <div class="{{ nowo_ui_class(_alert ? 'flash_error' : 'flash_success', bundle) }}" role="{{ _alert ? 'alert' : 'status' }}" data-testid="dns-notice">{{ notice|trans({}, 'NowoDnsKitBundle') }}</div>
+{% endif %}

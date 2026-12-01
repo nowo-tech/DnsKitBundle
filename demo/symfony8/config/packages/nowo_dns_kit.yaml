@@ -1,10 +1,19 @@
 # Demo configuration. The sodium root key comes from the environment only: the container entrypoint generates
 # NOWO_DNS_KIT_KEYS in .env on the first start (nothing secret is committed). Roles: every signed-in user may view,
 # only ROLE_ADMIN may manage connections, zones and records.
+# 0.2.0: the snapshot and the bundle's pages are on. The demo has no Messenger: a Refresh request is recorded and
+# `make refresh` (nowo:dns-kit:refresh --all --requested) runs it, like a host's cron would.
 nowo_dns_kit:
     secrets:
         keys: '%env(json:NOWO_DNS_KIT_KEYS)%'
         current_key_id: '%env(NOWO_DNS_KIT_CURRENT_KEY_ID)%'
+    snapshot:
+        enabled: true
+    refresh:
+        queue: none
+    ui:
+        enabled: true
+        path_prefix: /dns
     security:
         access_roles: ['ROLE_USER']
         dashboard_roles: ['ROLE_USER']

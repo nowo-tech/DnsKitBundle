@@ -1,0 +1,21 @@
+# Tasks: snapshot, refresh and read-only pages (0.2.0)
+
+All done in the 0.2.0 draft PR unless marked otherwise.
+
+- [x] T001 Domain: `ZoneSnapshotId`, snapshot views, filters, page request, refresh enums, report, events
+      `DnsSnapshotRefreshed` / `DnsSnapshotRefreshFailed`, ports `DnsSnapshotStoreInterface`, `DnsDataEraserInterface`,
+      `DnsRefreshQueueInterface`, `DnsSleeperInterface`; settings (pacing, caps, tombstones, debounce, lease).
+- [x] T002 Storage: three read-only entities + XML twins mapped only with `snapshot.enabled`; DBAL store and eraser;
+      schema-check columns; binary key columns.
+- [x] T003 Application: `DnsSnapshotRefresher` (lease, paced fetch, chunked apply, sweep, finish / fail, follow-up),
+      `RefreshPacer`, `DnsSnapshotReader`, `DnsSnapshotMaintenance`; zone / record writes stamp the snapshot and check
+      `expectedVersion`; chunked connection removal.
+- [x] T004 Bridges: Messenger message, handler and queue; Scheduler schedule and fan-out handler; deferred queue.
+- [x] T005 Console: `refresh`, `snapshot:purge`, `connection:purge`, `tenant:erase`.
+- [x] T006 Pages: route loader, controller, page factory, forms, templates, 10 locales; access-check events and the
+      event-dispatching checker.
+- [x] T007 Tests: refresh, services, reader, maintenance, races (MySQL / MariaDB / PostgreSQL), unit, DI, console,
+      pages; 100 % coverage.
+- [x] T008 Docs: CONTRACT (section 25), CONFIGURATION, USAGE, CONCURRENCY, PRIVACY, SECURITY, INSTALLATION, UPGRADING,
+      CHANGELOG, ARCHITECTURE; demo pages.
+- [ ] T009 Immediate audit of the permissions UI (contract section 20; owner / auditor, after the PR).

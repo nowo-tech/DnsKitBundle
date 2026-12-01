@@ -14,14 +14,20 @@ use Nowo\DnsKitBundle\Tests\Support\Harness;
 use Nowo\DnsKitBundle\Tests\Support\RecordingLogger;
 use Nowo\DnsKitBundle\Tests\Support\TestDatabase;
 use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
+use Nowo\UiKitBundle\NowoUiKitBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
+use Symfony\Bundle\TwigBundle\TwigBundle;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
 use Symfony\Component\HttpKernel\Kernel;
+use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
+use Twig\Extra\TwigExtraBundle\TwigExtraBundle;
 
 use function array_replace_recursive;
 use function base64_encode;
@@ -47,7 +53,7 @@ final class TestKernel extends Kernel
 
     /**
      * @param array<string, mixed> $bundleConfig `nowo_dns_kit` configuration (merged over the defaults)
-     * @param array<string, bool> $features security, auditkit, instance_settings, no_debug
+     * @param array<string, bool> $features security, auditkit, instance_settings, no_debug, ui (Twig + UiKit + forms + routes), no_messenger
      * @param 'ddd'|'standard' $host
      */
     public function __construct(
@@ -62,8 +68,13 @@ final class TestKernel extends Kernel
     {
         yield new FrameworkBundle();
         yield new DoctrineBundle();
-        if ($this->feature('security')) {
+        if ($this->feature('security') || $this->feature('ui')) {
             yield new SecurityBundle();
+        }
+        if ($this->feature('ui')) {
+            yield new TwigBundle();
+            yield new TwigExtraBundle();
+            yield new NowoUiKitBundle();
         }
         yield new NowoDnsKitBundle();
     }
@@ -97,6 +108,10 @@ final class TestKernel extends Kernel
         if ($this->feature('instance_settings')) {
             $container->register(InstanceSettingsInterface::class)->setSynthetic(true)->setPublic(true);
         }
+        if ($this->feature('ui')) {
+            // TwigBundle loads its form services only when symfony/form is a runtime dependency; it is a dev one here.
+            (new PhpFileLoader($container, new FileLocator(dirname(__DIR__, 3) . '/vendor/symfony/twig-bundle/Resources/config')))->load('form.php');
+        }
         $container->addCompilerPass(new TestOverridesPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -1000);
     }
 
@@ -108,7 +123,15 @@ final class TestKernel extends Kernel
             'http_method_override'  => false,
             'handle_all_throwables' => true,
             'php_errors'            => ['log' => true],
-        ]);
+            'messenger'             => ['enabled' => !$this->feature('no_messenger')],
+            'scheduler'             => ['enabled' => !$this->feature('no_messenger')],
+        ] + ($this->feature('ui') ? [
+            'form'            => true,
+            'property_access' => true,
+            'csrf_protection' => true,
+            'session'         => ['storage_factory_id' => 'session.storage.factory.mock_file'],
+            'translator'      => ['fallbacks' => ['en']],
+        ] : []));
         $url = TestDatabase::url();
         $container->extension('doctrine', $this->host === 'ddd'
             ? [
@@ -116,7 +139,7 @@ final class TestKernel extends Kernel
                 'orm'  => ['default_entity_manager' => 'default', 'entity_managers' => ['default' => ['connection' => 'default'], 'dns' => ['connection' => 'dns']]],
             ]
             : ['dbal' => ['url' => $url], 'orm' => ['entity_managers' => ['default' => ['connection' => 'default']]]]);
-        if ($this->feature('security')) {
+        if ($this->feature('security') || $this->feature('ui')) {
             $container->extension('security', [
                 'providers' => ['memory' => ['memory' => ['users' => [
                     'admin'  => ['password' => 'x', 'roles' => ['ROLE_SUPER']],
@@ -139,6 +162,13 @@ final class TestKernel extends Kernel
             ]
             : ['doctrine' => ['mapping' => 'attribute']];
         $container->extension('nowo_dns_kit', array_replace_recursive($defaults, $this->bundleConfig));
+    }
+
+    protected function configureRoutes(RoutingConfigurator $routes): void
+    {
+        if ($this->feature('ui')) {
+            $routes->import(dirname(__DIR__, 3) . '/src/Resources/config/routes.php');
+        }
     }
 
     private function feature(string $name): bool
