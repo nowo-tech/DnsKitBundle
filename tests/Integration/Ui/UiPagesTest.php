@@ -5,11 +5,26 @@ declare(strict_types=1);
 namespace Nowo\DnsKitBundle\Tests\Integration\Ui;
 
 use Nowo\DnsKitBundle\Application\DnsConnectionServiceInterface;
+use Nowo\DnsKitBundle\Application\DnsRecordServiceInterface;
+use Nowo\DnsKitBundle\Application\DnsSnapshotReaderInterface;
 use Nowo\DnsKitBundle\Application\DnsSnapshotRefresherInterface;
+use Nowo\DnsKitBundle\Application\DnsZoneServiceInterface;
 use Nowo\DnsKitBundle\Domain\Dto\DnsCommandContext;
+use Nowo\DnsKitBundle\Domain\Dto\ZoneDeletion;
+use Nowo\DnsKitBundle\Domain\Dto\ZoneFilter;
+use Nowo\DnsKitBundle\Domain\Enum\DnsPermission;
+use Nowo\DnsKitBundle\Domain\Exception\DnsAccessDeniedException;
 use Nowo\DnsKitBundle\Domain\Port\DnsTenantGateInterface;
+use Nowo\DnsKitBundle\Domain\Value\ActorRef;
 use Nowo\DnsKitBundle\Domain\Value\ConnectionId;
+use Nowo\DnsKitBundle\Domain\Value\ConnectionLabel;
+use Nowo\DnsKitBundle\Domain\Value\DnsApiToken;
+use Nowo\DnsKitBundle\Domain\Value\ProviderRecordId;
+use Nowo\DnsKitBundle\Domain\Value\ProviderZoneId;
 use Nowo\DnsKitBundle\Domain\Value\TenantRef;
+use Nowo\DnsKitBundle\Domain\Value\ZoneName;
+use Nowo\DnsKitBundle\Infrastructure\Symfony\Event\DnsAccessCheckEvent;
+use Nowo\DnsKitBundle\Infrastructure\Symfony\Event\DnsKitEvents;
 use Nowo\DnsKitBundle\Testing\FakeCloudflareApi;
 use Nowo\DnsKitBundle\Tests\Integration\Kernel\KernelTestCase;
 use Nowo\DnsKitBundle\Tests\Support\GrantChecker;
@@ -21,6 +36,8 @@ use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Security\Core\User\InMemoryUser;
 
+use function array_key_last;
+use function rawurlencode;
 use function str_contains;
 use function str_repeat;
 use function substr;
@@ -187,6 +204,78 @@ final class UiPagesTest extends KernelTestCase
         self::assertSame(403, $client->getResponse()->getStatusCode());
         self::assertTrue(str_contains((string) $client->getResponse()->getContent(), 'dns-message'));
         self::assertInstanceOf(EventDispatcherInterface::class, $this->container()->get('event_dispatcher'));
+    }
+
+    #[Test]
+    public function listenerDeniesHideRowsAndBlockWrites(): void
+    {
+        $token = Tokens::random();
+        $this->api->addToken($token, [Harness::ACC1]);
+        $shop = $this->api->addZone(Harness::ACC1, 'shop.example');
+        $this->api->addZone(Harness::ACC1, 'blog.example');
+        $this->api->addRecord($shop, ['type' => 'A', 'name' => 'www.shop.example', 'content' => '192.0.2.1']);
+        $secret      = $this->api->addRecord($shop, ['type' => 'TXT', 'name' => 'secret.shop.example', 'content' => 'hidden-value']);
+        $connections = $this->service(DnsConnectionServiceInterface::class, DnsConnectionServiceInterface::class);
+        $system      = DnsCommandContext::system(new TenantRef('default'));
+        $id          = $connections->add($system, new ConnectionLabel('Main'), new DnsApiToken($token))->id;
+        $hidden      = $connections->add($system, new ConnectionLabel('Hidden'), new DnsApiToken($token))->id;
+        $refresher   = $this->service(DnsSnapshotRefresherInterface::class, DnsSnapshotRefresherInterface::class);
+        $refresher->refreshNow($system, $id);
+        $refresher->refreshNow($system, $hidden);
+
+        $dispatcher = $this->service('event_dispatcher', EventDispatcherInterface::class);
+        $dispatcher->addListener(DnsKitEvents::CONNECTION_ACCESS_CHECK, static function (DnsAccessCheckEvent $event) use ($hidden): void {
+            if ($event->subject?->connection->equals($hidden) === true) {
+                $event->deny();
+            }
+        });
+        $blog = (string) array_key_last($this->api->zones());
+        $dispatcher->addListener(DnsKitEvents::ZONE_ACCESS_CHECK, static function (DnsAccessCheckEvent $event) use ($blog): void {
+            if ($event->permission === DnsPermission::View && $event->subject?->zone?->value === $blog) {
+                $event->deny();
+            }
+        });
+        $dispatcher->addListener(DnsKitEvents::RECORD_ACCESS_CHECK, static function (DnsAccessCheckEvent $event) use ($secret): void {
+            if ($event->subject?->record?->value === $secret) {
+                $event->deny();
+            }
+        });
+
+        $this->client->loginUser(new InMemoryUser('admin', 'x', ['ROLE_SUPER']), 'main');
+        $list = $this->client->request('GET', '/dns');
+        self::assertStringContainsString('Main', $list->filter('[data-testid="dns-connections"]')->text());
+        self::assertStringNotContainsString('Hidden', $list->filter('[data-testid="dns-connections"]')->text(), 'a denied connection is not listed');
+        $this->client->request('GET', '/dns/connections/' . $hidden->value . '/edit');
+        self::assertSame(404, $this->client->getResponse()->getStatusCode());
+
+        $zones = $this->client->request('GET', '/dns/zones');
+        self::assertCount(1, $zones->filter('[data-testid="dns-zone-row"]'), 'the hidden connection\'s zones and the denied zone are left out');
+        self::assertStringContainsString('shop.example', $zones->filter('[data-testid="dns-zones"]')->text());
+        $detail = $this->client->request('GET', (string) $zones->filter('[data-testid="dns-zone-row"] a')->attr('href'));
+        self::assertCount(1, $detail->filter('[data-testid="dns-record-row"]'));
+        self::assertStringNotContainsString('hidden-value', (string) $this->client->getResponse()->getContent(), 'a denied record is not shown');
+
+        // A connection deny blocks every write below it (zone and record), and the zone pages of that connection.
+        $records = $this->service(DnsRecordServiceInterface::class, DnsRecordServiceInterface::class);
+        $person  = DnsCommandContext::forActor(new TenantRef('default'), new ActorRef('admin'));
+        foreach ([
+            static fn () => $records->delete($person, $hidden, new ProviderZoneId($shop), new ProviderRecordId($secret)),
+            fn () => $this->service(DnsZoneServiceInterface::class, DnsZoneServiceInterface::class)->delete($person, $hidden, new ProviderZoneId($shop), new ZoneDeletion(new ZoneName('shop.example'))),
+        ] as $write) {
+            try {
+                $write();
+                self::fail('denied');
+            } catch (DnsAccessDeniedException) {
+            }
+        }
+        self::assertArrayHasKey($secret, $this->api->records($shop), 'nothing was deleted at the provider');
+        $hiddenZone = $this->service(DnsSnapshotReaderInterface::class, DnsSnapshotReaderInterface::class)->zones($system, new ZoneFilter($hidden))->items[0];
+        $this->client->request('GET', '/dns/zones/' . $hiddenZone->id->value);
+        self::assertSame(403, $this->client->getResponse()->getStatusCode());
+
+        // A refused value is a 400 page, not a 500.
+        $this->client->request('GET', '/dns/zones?q=' . rawurlencode("bad\xff"));
+        self::assertSame(400, $this->client->getResponse()->getStatusCode());
     }
 
     /**

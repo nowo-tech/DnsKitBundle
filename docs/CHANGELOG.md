@@ -39,10 +39,21 @@ the tag).
   `refresh.lease_seconds` (Instance Settings fields included); bootstrap keys `snapshot.enabled`, `refresh.queue`,
   `refresh.scheduler`, `ui.*`.
 - Translations of the pages in the 10 locales.
+- Lists filtered per object (audit ZFY-F1): connections, zones and records a person may not view are left out; the
+  access-check events form a chain (connection, zone, record) for every check and a deny at any level wins (ZFY-F2).
+- `PurgeDnsConnection` (Messenger) and `DnsConnectionPurgeQueueInterface`: a removal from a web request only marks the
+  connection `removing`; the purge runs off the request (ZFY-F4).
+- Build checks: the pages need form CSRF protection (ZFY-F5); `refresh.scheduler.enabled` refuses
+  `refresh.queue: none` (ZFY-F7).
 
 ### Changed
 
-- With the snapshot on, removing a connection is chunked (`removing`, snapshot, row).
+- With the snapshot on, removing a connection marks it `removing` and defers the chunked purge (keyset-paged deletes;
+  refresh state first). Connections being removed are not listed; writes and follow-up requests landing on them write
+  nothing (ZFY-F9).
+- A refresh request made during a run is sent again whether the run succeeded, failed or lost its lease (ZFY-F7).
+- Pages answer a refused query value (for example a search with invalid UTF-8) with a 400 page, never a 500
+  (ZFY-F10); `refreshTenant()` skips a refused or removed connection instead of stopping (ZFY-F10).
 - Requires `twig/extra-bundle` and `twig/string-extra` (REQ-TWIG-004: the kit ships Twig templates).
 - Demo: Symfony 8.2; the demo uses the bundle's pages and the snapshot.
 

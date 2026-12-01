@@ -15,9 +15,11 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 /**
  * The access-check events of the kit (contract section 13, house pattern REQ-UI-002; 0.2.0): dispatched for every
- * person check of the services and the pages, after the access checker answered (the tenant gate already passed). A
- * listener calls {@see self::grant()} or {@see self::deny()}; **a deny wins** over any grant, and without a listener
- * the checker's answer stands (deny by default). Request-scoped; ids only (no token, no record content).
+ * person check of the services and the pages, after the access checker answered (the tenant gate already passed), as
+ * a chain from the broadest subject to the narrowest ({@see self::chain()}): the connection event always, then the
+ * zone event when the check names a zone, then the record event when it names a record. A listener calls
+ * {@see self::grant()} or {@see self::deny()}; **a deny at any level wins** over any grant, and without a listener the
+ * checker's answer stands (deny by default). Request-scoped; ids only (no token, no record content).
  *
  * @see DnsKitEvents::CONNECTION_ACCESS_CHECK
  * @see DnsKitEvents::ZONE_ACCESS_CHECK
@@ -30,7 +32,7 @@ abstract class DnsAccessCheckEvent extends Event
     private bool $denied = false;
 
     /**
-     * Holds the check.
+     * Holds the check (`defaultGranted`: the decision before this level's listeners).
      */
     final public function __construct(
         public readonly DnsPermission $permission,
@@ -42,15 +44,39 @@ abstract class DnsAccessCheckEvent extends Event
     }
 
     /**
-     * The event of a check: record, zone or connection by the most specific subject part.
+     * The event classes of a check, broadest first: the connection (or area) event, then the zone event when the
+     * subject names a zone, then the record event when it names a record.
+     *
+     * @return list<class-string<self>>
      */
-    public static function of(DnsPermission $permission, TenantRef $tenant, ?ActorRef $actor, ?DnsSubjectRef $subject, bool $defaultGranted): self
+    public static function chain(?DnsSubjectRef $subject): array
     {
-        return match (true) {
-            $subject?->record instanceof ProviderRecordId => new RecordAccessCheckEvent($permission, $tenant, $actor, $subject, $defaultGranted),
-            $subject?->zone instanceof ProviderZoneId     => new ZoneAccessCheckEvent($permission, $tenant, $actor, $subject, $defaultGranted),
-            default                                       => new ConnectionAccessCheckEvent($permission, $tenant, $actor, $subject, $defaultGranted),
-        };
+        $chain = [ConnectionAccessCheckEvent::class];
+        if ($subject?->zone instanceof ProviderZoneId) {
+            $chain[] = ZoneAccessCheckEvent::class;
+        }
+        if ($subject?->record instanceof ProviderRecordId) {
+            $chain[] = RecordAccessCheckEvent::class;
+        }
+
+        return $chain;
+    }
+
+    /**
+     * Dispatches the chain of a check: each level starts from the previous level's decision; the first deny ends it.
+     */
+    public static function decideChain(EventDispatcherInterface $dispatcher, DnsPermission $permission, TenantRef $tenant, ?ActorRef $actor, ?DnsSubjectRef $subject, bool $defaultGranted): bool
+    {
+        $granted = $defaultGranted;
+        foreach (self::chain($subject) as $class) {
+            $event   = new $class($permission, $tenant, $actor, $subject, $granted);
+            $granted = $event->decide($dispatcher);
+            if ($event->isDenied()) {
+                return false;
+            }
+        }
+
+        return $granted;
     }
 
     /**

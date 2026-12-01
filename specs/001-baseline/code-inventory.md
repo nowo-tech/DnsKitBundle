@@ -6,7 +6,7 @@
 
 Scope: every file under `src/` (PHP classes, interfaces, enums and traits, the Doctrine XML mappings, the Twig templates and the routes file, the
 translation catalogues; `src/Testing` ships with the package and counts as production). Audit command:
-`find src -type f | wc -l` → **230**. Requirement IDs are defined in [`spec.md`](spec.md#functional-requirements).
+`find src -type f | wc -l` → **235**. Requirement IDs are defined in [`spec.md`](spec.md#functional-requirements).
 
 | Source file | Spec section | Requirement IDs |
 | --- | --- | --- |
@@ -35,7 +35,10 @@ translation catalogues; `src/Testing` ships with the package and counts as produ
 | `src/Bridge/DoctrineEncrypt/DoctrineEncryptDnsSecretBox.php` | Connections and secrets | FR-SECRET-001, FR-SECRET-002 |
 | `src/Bridge/InstanceSettings/DnsKitSettingsSection.php` | Bundle and DI | FR-BUNDLE-002 |
 | `src/Bridge/InstanceSettings/InstanceSettingsDnsKitSettingsProvider.php` | Bundle and DI | FR-BUNDLE-002 |
+| `src/Bridge/Messenger/MessengerDnsConnectionPurgeQueue.php` | Snapshot and refresh | FR-SNAP-005 |
 | `src/Bridge/Messenger/MessengerDnsRefreshQueue.php` | Snapshot and refresh | FR-SNAP-003 |
+| `src/Bridge/Messenger/PurgeDnsConnection.php` | Snapshot and refresh | FR-SNAP-005 |
+| `src/Bridge/Messenger/PurgeDnsConnectionHandler.php` | Snapshot and refresh | FR-SNAP-005 |
 | `src/Bridge/Messenger/RefreshDnsConnection.php` | Snapshot and refresh | FR-SNAP-003 |
 | `src/Bridge/Messenger/RefreshDnsConnectionHandler.php` | Snapshot and refresh | FR-SNAP-003 |
 | `src/Bridge/Scheduler/DnsKitScheduleProvider.php` | Snapshot and refresh | FR-SNAP-003 |
@@ -117,6 +120,7 @@ translation catalogues; `src/Testing` ships with the package and counts as produ
 | `src/Domain/Port/DnsAccessCheckerInterface.php` | Access and tenancy | FR-ACCESS-001 |
 | `src/Domain/Port/DnsActorResolverInterface.php` | Access and tenancy | FR-ACCESS-001 |
 | `src/Domain/Port/DnsAuditSinkInterface.php` | Events, audit, storage, console, translations | FR-AUDIT-001 |
+| `src/Domain/Port/DnsConnectionPurgeQueueInterface.php` | Snapshot and refresh | FR-SNAP-005 |
 | `src/Domain/Port/DnsConnectionStoreInterface.php` | Connections and secrets | FR-CONN-001, FR-STORAGE-001 |
 | `src/Domain/Port/DnsDataEraserInterface.php` | Snapshot and refresh | FR-SNAP-005 |
 | `src/Domain/Port/DnsEventPublisherInterface.php` | Events, audit, storage, console, translations | FR-EVENT-001 |
@@ -179,6 +183,7 @@ translation catalogues; `src/Testing` ships with the package and counts as produ
 | `src/Infrastructure/Support/AlwaysEnabledDnsTenantGate.php` | Access and tenancy | FR-ACCESS-001 |
 | `src/Infrastructure/Support/ClockDnsSleeper.php` | Snapshot and refresh | FR-SNAP-002 |
 | `src/Infrastructure/Support/ConfiguredDnsKitSettingsProvider.php` | Bundle and DI | FR-BUNDLE-002 |
+| `src/Infrastructure/Support/DeferredDnsConnectionPurgeQueue.php` | Snapshot and refresh | FR-SNAP-005 |
 | `src/Infrastructure/Support/DeferredDnsRefreshQueue.php` | Snapshot and refresh | FR-SNAP-003 |
 | `src/Infrastructure/Support/PsrLogDnsAuditSink.php` | Events, audit, storage, console, translations | FR-AUDIT-001 |
 | `src/Infrastructure/Support/SingleTenantResolver.php` | Access and tenancy | FR-ACCESS-001 |
@@ -248,13 +253,13 @@ translation catalogues; `src/Testing` ships with the package and counts as produ
 | Access and tenancy | 12 |
 | Connections and secrets | 12 |
 | Zones, records and writes | 19 |
-| Snapshot and refresh | 47 |
+| Snapshot and refresh | 52 |
 | Provider port | 22 |
 | Events, audit, storage, console, translations | 51 |
 | Bundle and DI | 11 |
 | Cloudflare adapter | 9 |
 | Identifiers and values | 30 |
 | Pages and access events | 17 |
-| **Total production sources** | **230** |
+| **Total production sources** | **235** |
 
-Mapped files: **230 / 230** (100%). Excluded from the inventory: `tests/`, `demo/`, `docs/` and the repository tooling.
+Mapped files: **235 / 235** (100%). Excluded from the inventory: `tests/`, `demo/`, `docs/` and the repository tooling.

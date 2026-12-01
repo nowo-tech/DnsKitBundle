@@ -10,6 +10,7 @@ use Nowo\DnsKitBundle\Domain\Dto\DnsRecord;
 use Nowo\DnsKitBundle\Domain\Dto\RefreshReport;
 use Nowo\DnsKitBundle\Domain\Dto\RefreshStateView;
 use Nowo\DnsKitBundle\Domain\Dto\Zone;
+use Nowo\DnsKitBundle\Domain\Enum\ConnectionStatus;
 use Nowo\DnsKitBundle\Domain\Enum\DnsPermission;
 use Nowo\DnsKitBundle\Domain\Enum\RefreshOutcome;
 use Nowo\DnsKitBundle\Domain\Enum\RefreshPhase;
@@ -118,6 +119,10 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
     public function followUp(TenantRef $tenant, ConnectionId $connection): void
     {
         try {
+            // A connection removed meanwhile gets no state row back (ZFY-F9).
+            if ($this->connections->find($tenant, $connection)?->status !== ConnectionStatus::Active) {
+                return;
+            }
             $this->enqueue($tenant, $connection, RefreshReason::Write);
         } catch (Throwable $e) {
             $this->logger?->warning('DNS kit could not request the follow-up refresh of a write.', ['exception_class' => $e::class]);
@@ -155,7 +160,12 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
         $this->guard->authorize($context, DnsPermission::View);
         $reports = [];
         foreach ($this->connections->listByTenant($context->tenant) as $record) {
-            $reports[] = $this->refreshNow($context, $record->id, RefreshReason::Schedule);
+            try {
+                $reports[] = $this->refreshNow($context, $record->id, RefreshReason::Schedule);
+            } catch (DnsAccessDeniedException|DnsNotFoundException $e) {
+                // One refused or removed connection does not stop the others (ZFY-F10).
+                $reports[] = RefreshReport::skipped($record->id, $e instanceof DnsAccessDeniedException ? RefreshReport::SKIP_GATE : RefreshReport::SKIP_CONNECTION);
+            }
         }
 
         return $reports;
@@ -278,12 +288,17 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
             }
         } catch (RefreshLeaseLost) {
             $this->logger?->warning('DNS kit refresh lost its lease to another run.', ['connection' => $id->value]);
+            $this->resendIfRequested($tenant, $id, $started);
 
             return RefreshReport::skipped($id, RefreshReport::SKIP_RUNNING);
         } catch (DnsKitException|ConcurrencyConflict $e) {
-            return $this->failed($context, $record, $run, $e);
+            $report = $this->failed($context, $record, $run, $e);
+            $this->resendIfRequested($tenant, $id, $started);
+
+            return $report;
         } catch (Throwable $e) {
             $this->failed($context, $record, $run, new DnsProviderResponseException());
+            $this->resendIfRequested($tenant, $id, $started);
 
             throw $e;
         }
@@ -451,13 +466,18 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
     }
 
     /**
-     * Sends a request made while the run was going on (the run cleared the pending one when it took the lease).
+     * Sends a request made while the run was going on (the run cleared the pending one when it took the lease), after
+     * a good, failed or lost run alike (ZFY-F7). Best effort.
      */
     private function resendIfRequested(TenantRef $tenant, ConnectionId $connection, DateTimeImmutable $started): void
     {
-        $state = $this->snapshot->state($tenant, $connection);
-        if ($state instanceof RefreshStateView && $state->requestedAt instanceof DateTimeImmutable && $state->requestedAt >= $started) {
-            $this->queue->enqueue($tenant, $connection, RefreshReason::FollowUp);
+        try {
+            $state = $this->snapshot->state($tenant, $connection);
+            if ($state instanceof RefreshStateView && $state->requestedAt instanceof DateTimeImmutable && $state->requestedAt->getTimestamp() >= $started->getTimestamp()) {
+                $this->queue->enqueue($tenant, $connection, RefreshReason::FollowUp);
+            }
+        } catch (Throwable $e) {
+            $this->logger?->warning('DNS kit could not send a request made during a refresh.', ['exception_class' => $e::class]);
         }
     }
 

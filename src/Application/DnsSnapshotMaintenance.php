@@ -87,10 +87,13 @@ final readonly class DnsSnapshotMaintenance
     public function purgeRemovingConnections(): int
     {
         $count = 0;
+        $after = null;
         do {
-            $page = $this->eraser->removing(null, self::PAGE);
+            // Keyset by id: a connection that cannot be deleted (it changed meanwhile) never stalls the loop (ZFY-F9).
+            $page = $this->eraser->removing($after, self::PAGE);
             foreach ($page as [$tenant, $connection]) {
                 $this->purgeConnection($tenant, $connection);
+                $after = $connection->value;
                 ++$count;
             }
         } while (count($page) === self::PAGE);

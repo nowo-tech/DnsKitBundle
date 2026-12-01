@@ -7,6 +7,7 @@ namespace Nowo\DnsKitBundle\Application;
 use LogicException;
 use Nowo\DnsKitBundle\Domain\Dto\DnsAuditEntry;
 use Nowo\DnsKitBundle\Domain\Dto\DnsCommandContext;
+use Nowo\DnsKitBundle\Domain\Enum\ConnectionStatus;
 use Nowo\DnsKitBundle\Domain\Enum\DnsAction;
 use Nowo\DnsKitBundle\Domain\Enum\DnsScope;
 use Nowo\DnsKitBundle\Domain\Enum\RecordType;
@@ -185,8 +186,9 @@ final readonly class DnsWriteExecutor
         try {
             // @igor-ignore - the runner calls the closure once per attempt and keeps nothing; the write log is a DBAL store.
             $kept = $this->runner->write(function () use ($ticket, $entry, $done, $snapshot): bool {
-                $this->connections->lock($entry->tenant, $entry->connection);
-                if ($snapshot !== null) {
+                $status = $this->connections->lock($entry->tenant, $entry->connection);
+                if ($snapshot !== null && $status instanceof ConnectionStatus && $status !== ConnectionStatus::Removing) {
+                    // A connection removed meanwhile gets no snapshot row back (ZFY-F9).
                     $snapshot();
                 }
                 if ($ticket->reserved) {

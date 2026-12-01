@@ -13,9 +13,10 @@ use Nowo\DnsKitBundle\Infrastructure\Symfony\Event\DnsAccessCheckEvent;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 /**
- * Wraps the configured {@see DnsAccessCheckerInterface} (0.2.0): asks it first, then dispatches the matching
- * access-check event with its answer as the default, so a listener may grant or deny one connection, zone or record
- * (a deny wins). Without listeners the answer is the checker's (deny by default). Stateless.
+ * Wraps the configured {@see DnsAccessCheckerInterface} (0.2.0): asks it first, then dispatches the access-check
+ * chain (connection, then zone, then record, as far as the subject goes) with its answer as the default, so a
+ * listener may grant or deny a connection, a zone or a record; a deny at any level wins (a connection deny covers its
+ * zones and records). Without listeners the answer is the checker's (deny by default). Stateless.
  */
 final readonly class EventDnsAccessChecker implements DnsAccessCheckerInterface
 {
@@ -31,6 +32,6 @@ final readonly class EventDnsAccessChecker implements DnsAccessCheckerInterface
      */
     public function isGranted(DnsPermission $permission, TenantRef $tenant, ?ActorRef $actor, ?DnsSubjectRef $subject = null): bool
     {
-        return DnsAccessCheckEvent::of($permission, $tenant, $actor, $subject, $this->inner->isGranted($permission, $tenant, $actor, $subject))->decide($this->dispatcher);
+        return DnsAccessCheckEvent::decideChain($this->dispatcher, $permission, $tenant, $actor, $subject, $this->inner->isGranted($permission, $tenant, $actor, $subject));
     }
 }

@@ -8,6 +8,8 @@ use DateTimeImmutable;
 use Doctrine\DBAL\ParameterType;
 use Nowo\DnsKitBundle\Application\DnsConnectionService;
 use Nowo\DnsKitBundle\Application\DnsKitGuard;
+use Nowo\DnsKitBundle\Bridge\Messenger\PurgeDnsConnection;
+use Nowo\DnsKitBundle\Bridge\Messenger\PurgeDnsConnectionHandler;
 use Nowo\DnsKitBundle\Domain\Dto\RecordFilter;
 use Nowo\DnsKitBundle\Domain\Dto\RecordInput;
 use Nowo\DnsKitBundle\Domain\Dto\RecordPatch;
@@ -16,6 +18,7 @@ use Nowo\DnsKitBundle\Domain\Dto\ZoneDeletion;
 use Nowo\DnsKitBundle\Domain\Dto\ZoneFilter;
 use Nowo\DnsKitBundle\Domain\Dto\ZoneSnapshotView;
 use Nowo\DnsKitBundle\Domain\Enum\ConnectionStatus;
+use Nowo\DnsKitBundle\Domain\Enum\DnsAction;
 use Nowo\DnsKitBundle\Domain\Enum\EnrichmentGap;
 use Nowo\DnsKitBundle\Domain\Enum\RecordType;
 use Nowo\DnsKitBundle\Domain\Enum\ZoneStatus;
@@ -35,6 +38,7 @@ use Nowo\DnsKitBundle\Domain\Value\ZoneName;
 use Nowo\DnsKitBundle\Domain\Value\ZoneSnapshotId;
 use Nowo\DnsKitBundle\Infrastructure\Dbal\DbalDataEraser;
 use Nowo\DnsKitBundle\Infrastructure\Dbal\TableNames;
+use Nowo\DnsKitBundle\Infrastructure\Support\DeferredDnsConnectionPurgeQueue;
 use Nowo\DnsKitBundle\Infrastructure\Support\UuidV7IdGenerator;
 use Nowo\DnsKitBundle\Tests\Support\Harness;
 use Nowo\DnsKitBundle\Tests\Support\TestDatabase;
@@ -188,38 +192,67 @@ final class SnapshotServicesTest extends TestCase
     }
 
     #[Test]
-    public function aRemovedConnectionLosesItsSnapshotInChunksAndAnInterruptedRemovalResumes(): void
+    public function aRemovalMarksTheConnectionAndDefersItsChunkedPurge(): void
     {
         $this->h->api->addZone(Harness::ACC1, 'example.com');
         $this->h->refresher->refreshNow(Harness::ctx(), $this->conn);
         $tenant = new TenantRef('acme');
         $view   = $this->h->connections->list(Harness::ctx())[0];
         $this->h->connections->remove(Harness::ctx(), $this->conn, $view->version);
-        self::assertNull($this->h->store->find($tenant, $this->conn));
-        self::assertSame(0, $this->rows($this->h, $this->tables->zoneSnapshot()) + $this->rows($this->h, $this->tables->refreshState()));
+        self::assertSame([['acme', $this->conn->value]], $this->h->purges->sent, 'the purge is handed off, never run in the call');
+        self::assertSame(ConnectionStatus::Removing, $this->h->store->find($tenant, $this->conn)?->status);
+        self::assertSame([], $this->h->connections->list(Harness::ctx()), 'a removing connection is not listed');
+        self::assertSame(0, $this->h->reader->zones(Harness::ctx())->total, 'hidden while removing');
+        self::assertSame(1, self::rows($this->h, $this->tables->zoneSnapshot()), 'not deleted yet');
         self::assertCount(1, $this->h->events->ofClass(DnsConnectionRemoved::class));
 
-        $second = new ConnectionId($this->h->connect('acme', 'Second'));
-        $this->h->refresher->refreshNow(Harness::ctx(), $second);
-        $version = $this->h->connections->list(Harness::ctx())[0]->version;
-        $this->h->runner->failNext(2);
+        // A write still in flight writes no snapshot row for it; its follow-up request creates no state row.
+        $this->h->refresher->followUp($tenant, $this->conn);
+        self::assertSame([], $this->h->queue->sent);
+
+        $this->h->runner->failNext(1);
         try {
-            $this->h->connections->remove(Harness::ctx(), $second, $version);
+            $this->h->maintenance->purgeRemovingConnections();
             self::fail('conflict');
-        } catch (ConcurrencyConflict $e) {
-            self::assertTrue($e->committed, 'CONFLICT_002: the removal had begun');
+        } catch (ConcurrencyConflict) {
         }
-        self::assertSame(ConnectionStatus::Removing, $this->h->store->find($tenant, $second)?->status);
-        self::assertSame(0, $this->h->reader->zones(Harness::ctx())->total, 'hidden while removing');
-        self::assertSame(1, $this->h->maintenance->purgeRemovingConnections());
-        self::assertNull($this->h->store->find($tenant, $second));
-        self::assertSame(0, $this->rows($this->h, $this->tables->zoneSnapshot()));
+        self::assertSame(1, $this->h->maintenance->purgeRemovingConnections(), 'resumed');
+        self::assertNull($this->h->store->find($tenant, $this->conn));
+        self::assertSame(0, self::rows($this->h, $this->tables->zoneSnapshot()) + self::rows($this->h, $this->tables->refreshState()));
 
         try {
-            $this->h->connections->remove(Harness::ctx(), $second, 1);
+            $this->h->connections->remove(Harness::ctx(), $this->conn, 1);
             self::fail('gone');
         } catch (DnsNotFoundException) {
         }
+    }
+
+    #[Test]
+    public function thePurgeHandlerFinishesARemoval(): void
+    {
+        $view = $this->h->connections->list(Harness::ctx())[0];
+        $this->h->connections->remove(Harness::ctx(), $this->conn, $view->version);
+        $handler = new PurgeDnsConnectionHandler($this->h->maintenance, $this->h->logger);
+        self::assertNull($handler(new PurgeDnsConnection('acme', 'not-an-id')));
+        self::assertTrue($this->h->logger->has('DNS kit dropped a malformed purge message.'));
+        self::assertSame(1, $handler(new PurgeDnsConnection('acme', $this->conn->value)));
+        self::assertNull($this->h->store->find(new TenantRef('acme'), $this->conn));
+        (new DeferredDnsConnectionPurgeQueue())->enqueue(new TenantRef('acme'), $this->conn);
+    }
+
+    #[Test]
+    public function aWriteLandingOnARemovingConnectionWritesNoSnapshotRow(): void
+    {
+        $tenant = new TenantRef('acme');
+        $record = $this->h->store->find($tenant, $this->conn);
+        self::assertNotNull($record);
+        $ticket = $this->h->writes->begin(Harness::ctx(), $record, DnsAction::ZoneCreated, null, null, null, 'h');
+        $this->h->connection->executeStatement("UPDATE nowo_dns_connection SET status = 'removing'");
+        $called = false;
+        $this->h->writes->succeed($ticket, new ProviderZoneId('z1'), null, null, null, static function () use (&$called): void {
+            $called = true;
+        });
+        self::assertFalse($called);
     }
 
     #[Test]
@@ -322,7 +355,7 @@ final class SnapshotServicesTest extends TestCase
                 return 0;
             }
         };
-        $service = new DnsConnectionService(new DnsKitGuard($this->h->checker, $this->h->checker), $this->h->registry, $this->h->store, $this->h->access, $this->h->box, $this->h->runner, $this->h->writes, $this->h->settings, new UuidV7IdGenerator(), $this->h->clock, $eraser, $this->h->maintenance);
+        $service = new DnsConnectionService(new DnsKitGuard($this->h->checker, $this->h->checker), $this->h->registry, $this->h->store, $this->h->access, $this->h->box, $this->h->runner, $this->h->writes, $this->h->settings, new UuidV7IdGenerator(), $this->h->clock, $eraser, $this->h->purges);
         $this->expectException(StaleDnsRecordException::class);
         $service->remove(Harness::ctx(), $this->conn, 1);
     }

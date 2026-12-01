@@ -36,11 +36,11 @@
 | Secret rotation | none | 1 per connection | `UPDATE … WHERE version` | skipped, reported, run again |
 | Snapshot of a write (0.2.0) | — (after the provider call) | in the write's final unit, after the connection lock | upsert / tombstone / delete the row by its unique key; `local_written_at = now`, version + 1; the zone is marked written too | as the write (`CONFLICT_002`) |
 | `expectedVersion` of a zone / record write (0.2.0) | none (checked **before** the provider call) | — | the snapshot row's `version` | `DNS_010`, nothing sent |
-| Remove connection with the snapshot on (0.2.0) | none | 1 (`removing`, version) + chunks of 500 + 1 (row) | `removing` hides the connection everywhere and stops its refresh; resumable by `connection:purge` | stale `DNS_010`; a conflict after `removing` committed `CONFLICT_002` |
+| Remove connection with the snapshot on (0.2.0) | none | 1 (`removing`, version) in the call; then, off the request (Messenger `PurgeDnsConnection`, `connection:purge`, Scheduler bridge): chunks of 500 (refresh state first, then records, zones) + 1 (row) | `removing` hides the connection everywhere; deleting the refresh state first makes a running refresh lose its lease; writes landing meanwhile write no snapshot row | stale `DNS_010`; a purge conflict is retried (Messenger) or left to `connection:purge` |
 | Refresh lease / extend / finish / fail (0.2.0) | — | tiny units | conditional `UPDATE` on `lease_until` / `lease_holder` (insert-or-ignore of the state row under a savepoint) | held ⇒ the run is skipped; a lock on the lease ⇒ skipped |
 | Refresh apply / sweep (0.2.0) | fetched **before**, no transaction | 1 per zone + 1 per 500 records + sweep chunks of 500 | each unit locks the state row and checks the run still holds the lease; upserts by unique keys; a zone with `local_written_at` ≥ the fetch start is left alone (zone row, records, sweep) | lost lease ⇒ the run stops (skipped); a lock ⇒ run `failed` (`CONFLICT_001`) |
-| Request a refresh (0.2.0) | none | 1 tiny | `requested_at` debounce (`refresh.debounce_seconds`); no message while a run holds the lease (it sends one at its end) | `CONFLICT_001` |
-| Purges / tenant erase (0.2.0) | none | chunks of 500 | ids selected by key, deleted by id | replayed; a final conflict exits 1 (run again) |
+| Request a refresh (0.2.0) | none | 1 tiny | `requested_at` debounce (`refresh.debounce_seconds`); no message while a run holds the lease: the run sends one at its end, whether it succeeded, failed or lost its lease | `CONFLICT_001` |
+| Purges / tenant erase (0.2.0) | none | chunks of 500 | ids selected by keyset paging (`key > last ORDER BY key LIMIT 500`, tenant re-checked in PHP), deleted by id; the removal loop pages by id and never stalls on a row it cannot delete | replayed; a final conflict exits 1 (run again) |
 
 ## Idempotency
 

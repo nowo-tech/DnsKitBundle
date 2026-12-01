@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\DnsKitBundle\Tests\Integration\Console;
 
+use Nowo\DnsKitBundle\Application\DnsConnectionServiceInterface;
 use Nowo\DnsKitBundle\Application\DnsSnapshotRefresherInterface;
 use Nowo\DnsKitBundle\Bridge\Messenger\MessengerDnsRefreshQueue;
 use Nowo\DnsKitBundle\Bridge\Scheduler\RefreshAllDnsConnections;
@@ -70,6 +71,8 @@ final class SnapshotCommandsTest extends KernelTestCase
         self::assertSame(1, $this->service(DnsSnapshotRefresherInterface::class, DnsSnapshotRefresherInterface::class)->refreshTenant(DnsCommandContext::system(new TenantRef('acme')))[0]->zoneCount);
 
         self::assertSame(Command::SUCCESS, $this->tester('nowo:dns-kit:snapshot:purge')->execute([]));
+        $remove = $this->tester('nowo:dns-kit:connection:remove');
+        self::assertSame(Command::SUCCESS, $remove->execute(['id' => $id, '--tenant' => 'acme', '--expected-version' => (string) $this->version($id)]), $remove->getDisplay());
         self::assertSame(Command::SUCCESS, $this->tester('nowo:dns-kit:connection:purge')->execute([]));
         $erase = $this->tester('nowo:dns-kit:tenant:erase');
         self::assertNotSame(Command::SUCCESS, $erase->execute(['tenant' => 'acme']), 'without --force');
@@ -101,6 +104,20 @@ final class SnapshotCommandsTest extends KernelTestCase
         $h->runner->failNext(1);
         self::assertSame(Command::FAILURE, (new CommandTester(new ConnectionPurgeCommand($h->maintenance)))->execute([]));
         $h->connection->close();
+    }
+
+    /**
+     * The version of a connection of tenant acme.
+     */
+    private function version(string $id): int
+    {
+        foreach ($this->service(DnsConnectionServiceInterface::class, DnsConnectionServiceInterface::class)->list(DnsCommandContext::system(new TenantRef('acme'))) as $view) {
+            if ($view->id->value === $id) {
+                return $view->version;
+            }
+        }
+
+        return 0;
     }
 
     /**

@@ -14,12 +14,11 @@ use Nowo\DnsKitBundle\Domain\Value\ConnectionId;
 use Nowo\DnsKitBundle\Domain\Value\TenantRef;
 
 use function count;
-use function is_string;
 
 /**
- * {@see DnsDataEraserInterface} on DBAL: ids are selected by key (tenant first, byte-exact re-check through the
- * selected tenant column), then deleted by id, at most `$limit` rows per call (MySQL accepts no `LIMIT` in a `DELETE`
- * subquery). The snapshot tables are only touched when the snapshot is enabled (they may not exist otherwise).
+ * {@see DnsDataEraserInterface} on DBAL: ids are selected by key with keyset paging (`key > last ORDER BY key LIMIT
+ * n`, tenant first, byte-exact re-check of the tenant in PHP), then deleted by id, at most `$limit` rows per call
+ * (MySQL accepts no `LIMIT` in a `DELETE` subquery). The snapshot tables are only touched when the snapshot is enabled (they may not exist otherwise).
  * Stateless.
  */
 final readonly class DbalDataEraser implements DnsDataEraserInterface
@@ -50,14 +49,15 @@ final readonly class DbalDataEraser implements DnsDataEraserInterface
         if (!$this->snapshot) {
             return 0;
         }
-        foreach ([$this->tables->recordSnapshot(), $this->tables->zoneSnapshot()] as $table) {
-            $deleted = $this->deleteWhere($table, 'id', 'tenant_id = ? AND connection_id = ?', [$tenant->value, $connection->value], $tenant, $limit);
+        // The refresh state first: a run still going on loses its lease at its next unit and writes nothing more.
+        foreach ([[$this->tables->refreshState(), 'connection_id'], [$this->tables->recordSnapshot(), 'id'], [$this->tables->zoneSnapshot(), 'id']] as [$table, $key]) {
+            $deleted = $this->deleteWhere($table, $key, 'tenant_id = ? AND connection_id = ?', [$tenant->value, $connection->value], $tenant, $limit);
             if ($deleted > 0) {
                 return $deleted;
             }
         }
 
-        return $this->deleteWhere($this->tables->refreshState(), 'connection_id', 'tenant_id = ? AND connection_id = ?', [$tenant->value, $connection->value], $tenant, $limit);
+        return 0;
     }
 
     /**
@@ -118,16 +118,22 @@ final readonly class DbalDataEraser implements DnsDataEraserInterface
      */
     private function deleteWhere(string $table, string $key, string $where, array $params, TenantRef $tenant, int $limit): int
     {
-        $ids = [];
-        foreach ($this->connection->fetchAllAssociative('SELECT ' . $key . ', tenant_id FROM ' . $table . ' WHERE ' . $where . ' ORDER BY ' . $key, $params) as $row) {
-            $id = $row[$key] ?? null;
-            if (($row['tenant_id'] ?? null) === $tenant->value && is_string($id)) {
-                $ids[] = $id;
-                if (count($ids) === $limit) {
-                    break;
+        // Keyset paging (audit ZFY-F4): at most $limit ids per query, bounded memory, never a full scan into PHP.
+        $ids   = [];
+        $after = null;
+        do {
+            $rows = $this->connection->fetchAllAssociative(
+                $this->connection->getDatabasePlatform()->modifyLimitQuery('SELECT ' . $key . ', tenant_id FROM ' . $table . ' WHERE ' . $where . ($after !== null ? ' AND ' . $key . ' > ?' : '') . ' ORDER BY ' . $key, $limit),
+                $after !== null ? [...$params, $after] : $params,
+            );
+            foreach ($rows as $row) {
+                $id    = DbalValues::string($row[$key] ?? null) ?? '';
+                $after = $id;
+                if (($row['tenant_id'] ?? null) === $tenant->value && count($ids) < $limit) {
+                    $ids[] = $id;
                 }
             }
-        }
+        } while (count($ids) < $limit && count($rows) === $limit);
         if ($ids === []) {
             return 0;
         }

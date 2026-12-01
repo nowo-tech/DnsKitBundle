@@ -225,7 +225,11 @@ $records->delete($context, $connectionId, $zone->providerZoneId, $recordId, $rec
   paced at `outbound.max_requests_per_second`, applies them zone by zone, sweeps what disappeared (records deleted,
   zones kept as tombstones for `snapshot.tombstone_days`) and records the result; a failure keeps the snapshot and
   stores the code, time and phase (`RefreshStateView`).
-- **After a write**: the write updates the snapshot in its own unit and requests a debounced follow-up refresh.
+- **After a write**: the write updates the snapshot in its own unit and requests a debounced follow-up refresh (not
+  for a connection being removed: no row is written for it).
+- **Removing a connection** (snapshot on) only marks it `removing` (it is gone everywhere at once) and hands the
+  chunked purge of its snapshot and row to `PurgeDnsConnection` (Messenger) or, without Messenger, to
+  `nowo:dns-kit:connection:purge` / the Scheduler bridge; `connection:remove` in the console purges right away.
 - **DDD hosts** read through `DnsSnapshotReaderInterface`; the entities `Infrastructure\Doctrine\SnapshotEntity\*`
   are a read-only mapping for schema tools and standard hosts' own queries.
 
@@ -250,7 +254,10 @@ permission ⇒ 403; an unknown or foreign id ⇒ 404; every POST carries its CSR
 
 ### Access-check events
 
-Every person check (pages and services) dispatches an event after your access checker answered:
+Every person check (pages and services) dispatches a **chain** of events after your access checker answered: the
+connection event always, then the zone event when the check names a zone, then the record event when it names a
+record. Each level starts from the previous level's decision; **a deny at any level wins** and ends the chain, so a
+`CONNECTION_ACCESS_CHECK` deny also blocks every zone and record read or write of that connection:
 
 ```php
 use Nowo\DnsKitBundle\Infrastructure\Symfony\Event\DnsKitEvents;
@@ -267,7 +274,13 @@ public function onZone(ZoneAccessCheckEvent $event): void
 ```
 
 `CONNECTION_ACCESS_CHECK` (a connection or the whole area), `ZONE_ACCESS_CHECK`, `RECORD_ACCESS_CHECK`; each carries
-the permission, tenant, actor, subject and the checker's answer (`defaultGranted`).
+the permission, tenant, actor, subject and the decision so far (`defaultGranted`).
+
+**Lists are filtered per object** with the same chain (`View`): `DnsConnectionServiceInterface::list()` and the
+reader leave out connections, zones and records the person may not view. Connection denies are applied in the zone
+query (exact totals); zone and record denies are checked on the rows of the returned page (at most 200 checks per
+page), so such hidden rows still count in `SnapshotPage::$total` and a page may hold fewer rows than its size. A
+connection being removed is not listed at all.
 
 ## Console reference
 

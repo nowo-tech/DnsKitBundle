@@ -297,6 +297,10 @@ final readonly class DnsKitController
             return $this->render('@NowoUiKit/page/show.html.twig', ['page' => $e->reason === DnsAccessDeniedException::PLAN ? $this->pages->message('ui.denied.plan_title', 'ui.denied.plan') : $this->pages->message('ui.denied.title', 'ui.denied.permission')], Response::HTTP_FORBIDDEN);
         } catch (DnsNotFoundException $e) {
             throw new NotFoundHttpException('Not found.', $e);
+        } catch (DnsKitException $e) {
+            // A refused value (a search with invalid UTF-8, a bad page) is a 400 with its hint, never a 500 (ZFY-F10).
+            // A refused query value of a page is a bad request (400); other kit failures keep their own status.
+            return $this->render('@NowoUiKit/page/show.html.twig', ['page' => $this->pages->message('ui.error.title', $this->failureKey($e))], $e instanceof DnsValidationException ? Response::HTTP_BAD_REQUEST : $e->httpStatus());
         }
     }
 

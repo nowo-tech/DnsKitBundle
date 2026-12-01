@@ -125,3 +125,31 @@ seed: ensure-up
 # 0.2.0: runs the refresh requests recorded by the Refresh button (the demo has no Messenger; a host would cron it).
 refresh: ensure-up
 	$(COMPOSE) exec -T $(SERVICE_PHP) php bin/console nowo:dns-kit:refresh --all --requested
+
+# REQ-DEMO-013: Playwright e2e against the running demo (official Playwright image). The specs need the seeded
+# connection and its snapshot, so the seed runs first (idempotent). Playwright exits non-zero when no spec ran
+# ("No tests found"), and --pass-with-no-tests is never passed, so an empty run fails the CI job.
+PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v1.65.1-noble
+
+test-e2e: seed
+	@mkdir -p e2e/node_modules
+	@PORT=$$(grep -E '^PORT=' .env 2>/dev/null | cut -d= -f2 | tr -d '\r'); PORT=$${PORT:-8281}; \
+	docker run --rm --network host \
+		-v "$(CURDIR)/e2e:/e2e" -w /e2e \
+		-e CI="$${CI:-}" \
+		-e DEMO_BASE_URL=http://127.0.0.1:$$PORT \
+		$(PLAYWRIGHT_IMAGE) \
+		bash -lc 'npm ci --no-fund --no-audit && npx playwright test --project=chromium'
+
+# README screenshots (docs/images/demo/*.webp) from the running demo.
+demo-screenshots: seed
+	@mkdir -p ../../docs/images/demo e2e/node_modules
+	@PORT=$$(grep -E '^PORT=' .env 2>/dev/null | cut -d= -f2 | tr -d '\r'); PORT=$${PORT:-8281}; \
+	docker run --rm --network host \
+		-v "$(CURDIR)/e2e:/e2e" \
+		-v "$(CURDIR)/../../docs/images/demo:/screenshots" \
+		-w /e2e \
+		-e DEMO_BASE_URL=http://127.0.0.1:$$PORT \
+		-e SCREENSHOT_DIR=/screenshots \
+		$(PLAYWRIGHT_IMAGE) \
+		bash -lc 'npm ci --no-fund --no-audit && npx playwright test --project=screenshots && node scripts/to-webp.mjs /screenshots'

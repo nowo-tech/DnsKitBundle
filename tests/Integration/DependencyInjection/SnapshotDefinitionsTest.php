@@ -6,11 +6,13 @@ namespace Nowo\DnsKitBundle\Tests\Integration\DependencyInjection;
 
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\DoctrineExtension;
 use Nowo\DnsKitBundle\Application\DnsSnapshotRefresher;
+use Nowo\DnsKitBundle\Bridge\Messenger\MessengerDnsConnectionPurgeQueue;
 use Nowo\DnsKitBundle\Bridge\Messenger\MessengerDnsRefreshQueue;
 use Nowo\DnsKitBundle\Bridge\Scheduler\DnsKitScheduleProvider;
 use Nowo\DnsKitBundle\Domain\Port\DnsAccessCheckerInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsRefreshQueueInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsSnapshotStoreInterface;
+use Nowo\DnsKitBundle\Infrastructure\Support\DeferredDnsConnectionPurgeQueue;
 use Nowo\DnsKitBundle\Infrastructure\Support\DeferredDnsRefreshQueue;
 use Nowo\DnsKitBundle\Infrastructure\Symfony\Controller\DnsKitController;
 use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\DnsKitPass;
@@ -83,6 +85,20 @@ final class SnapshotDefinitionsTest extends TestCase
         self::assertFalse($bare->hasDefinition(MessengerDnsRefreshQueue::class));
         self::assertSame(DnsAccessCheckerInterface::class, (string) $bare->getAlias(ServiceDefinitions::GUARD_CHECKER), 'no dispatcher, no access-check events');
 
+        self::assertSame(MessengerDnsConnectionPurgeQueue::class, (string) $withBus->getAlias(ServiceDefinitions::PURGE_AUTO));
+        self::assertSame(DeferredDnsConnectionPurgeQueue::class, (string) $bare->getAlias(ServiceDefinitions::PURGE_AUTO));
+
+        // ZFY-F5: the pages need form CSRF protection.
+        $pages = $this->registered(['snapshot' => ['enabled' => true], 'ui' => ['enabled' => true]]);
+        try {
+            (new DnsKitPass())->process($pages);
+            self::fail('no CSRF');
+        } catch (InvalidArgumentException $e) {
+            self::assertStringContainsString('CSRF', $e->getMessage());
+        }
+        $pages->setDefinition('form.type_extension.csrf', new Definition('stdClass'));
+        (new DnsKitPass())->process($pages);
+
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('framework.messenger');
         (new DnsKitPass())->process($this->registered(['snapshot' => ['enabled' => true], 'refresh' => ['queue' => 'messenger']]));
@@ -99,6 +115,7 @@ final class SnapshotDefinitionsTest extends TestCase
             ['refresh' => ['queue' => 'kafka']],
             ['outbound' => ['max_requests_per_second' => 21]],
             ['refresh' => ['lease_seconds' => 10]],
+            ['snapshot' => ['enabled' => true], 'refresh' => ['queue' => 'none', 'scheduler' => ['enabled' => true]]],
         ] as $bad) {
             try {
                 $this->config($bad);

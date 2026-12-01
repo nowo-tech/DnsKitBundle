@@ -25,6 +25,9 @@ final readonly class ZoneFilter
     public string $search;
 
     /**
+     * @param list<ConnectionId>|null $visibleConnections the connections the reader may show (set by the reader from
+     *                                                    the per-connection `View` checks; null = every one)
+     *
      * @throws DnsValidationException `search_invalid` or `expiring_invalid`
      */
     public function __construct(
@@ -33,6 +36,7 @@ final readonly class ZoneFilter
         string $search = '',
         public ?int $expiringWithinDays = null,
         public bool $includeDeleted = false,
+        public ?array $visibleConnections = null,
     ) {
         $search = trim($search);
         if (mb_strlen($search, 'UTF-8') > self::MAX_SEARCH || preg_match('/\A[^\p{Cc}]*\z/u', $search) !== 1) {
@@ -42,5 +46,15 @@ final readonly class ZoneFilter
             throw new DnsValidationException('expiring_invalid');
         }
         $this->search = $search;
+    }
+
+    /**
+     * The same filter limited to the given connections.
+     *
+     * @param list<ConnectionId> $connections
+     */
+    public function onlyConnections(array $connections): self
+    {
+        return new self($this->connection, $this->status, $this->search, $this->expiringWithinDays, $this->includeDeleted, $connections);
     }
 }

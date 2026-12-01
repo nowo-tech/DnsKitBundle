@@ -460,6 +460,12 @@ final readonly class DbalSnapshotStore implements DnsSnapshotStoreInterface
         if ($filter->connection instanceof ConnectionId) {
             $qb->andWhere('z.connection_id = :connection')->setParameter('connection', $filter->connection->value);
         }
+        if ($filter->visibleConnections !== null) {
+            if ($filter->visibleConnections === []) {
+                return new SnapshotPage([], 0, $page);
+            }
+            $qb->andWhere('z.connection_id IN (:visible)')->setParameter('visible', array_map(static fn (ConnectionId $id): string => $id->value, $filter->visibleConnections), ArrayParameterType::STRING);
+        }
         if ($filter->status instanceof ZoneStatus) {
             $qb->andWhere('z.status = :status')->setParameter('status', $filter->status->value);
         }

@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace Nowo\DnsKitBundle\Tests\Unit\Snapshot;
 
+use ArrayObject;
 use DateTimeImmutable;
+use LogicException;
 use Nowo\DnsKitBundle\Application\DnsSnapshotRefresher;
 use Nowo\DnsKitBundle\Application\DnsSnapshotRefresherInterface;
 use Nowo\DnsKitBundle\Application\RefreshPacer;
+use Nowo\DnsKitBundle\Bridge\Messenger\MessengerDnsConnectionPurgeQueue;
 use Nowo\DnsKitBundle\Bridge\Messenger\MessengerDnsRefreshQueue;
+use Nowo\DnsKitBundle\Bridge\Messenger\PurgeDnsConnection;
 use Nowo\DnsKitBundle\Bridge\Messenger\RefreshDnsConnection;
 use Nowo\DnsKitBundle\Bridge\Messenger\RefreshDnsConnectionHandler;
 use Nowo\DnsKitBundle\Bridge\Scheduler\DnsKitScheduleProvider;
@@ -56,11 +60,13 @@ use ReflectionClass;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Scheduler\Generator\MessageContext;
 use Symfony\Component\Scheduler\Trigger\CronExpressionTrigger;
 
 use function array_keys;
+use function in_array;
 use function iterator_to_array;
 use function str_repeat;
 
@@ -183,6 +189,30 @@ final class SnapshotUnitTest extends TestCase
         self::assertTrue($refresher->runs[0][0]->system);
         self::assertSame(RefreshReason::Manual, $refresher->runs[0][2]);
         self::assertNull($handler(new RefreshDnsConnection('acme', 'not-an-id', 'write')));
+        (new MessengerDnsConnectionPurgeQueue($bus))->enqueue($tenant, new ConnectionId(self::ID));
+        self::assertEquals(new PurgeDnsConnection('acme', self::ID), $bus->sent[1]);
+        $inTransaction = new RefreshDnsConnectionHandler(new class implements DnsSnapshotRefresherInterface {
+            public function request(DnsCommandContext $context, ConnectionId $connection): bool
+            {
+                return false;
+            }
+
+            public function refreshNow(DnsCommandContext $context, ConnectionId $connection, RefreshReason $reason = RefreshReason::Manual): RefreshReport
+            {
+                throw new LogicException('inside a transaction');
+            }
+
+            public function refreshTenant(DnsCommandContext $context): array
+            {
+                return [];
+            }
+        });
+        try {
+            $inTransaction(new RefreshDnsConnection('acme', self::ID, 'write'));
+            self::fail('unrecoverable');
+        } catch (UnrecoverableMessageHandlingException $e) {
+            self::assertInstanceOf(LogicException::class, $e->getPrevious());
+        }
         self::assertTrue($logger->has('DNS kit dropped a malformed refresh message.'));
 
         $schedule = (new DnsKitScheduleProvider('17 */6 * * *'))->getSchedule();
@@ -204,26 +234,43 @@ final class SnapshotUnitTest extends TestCase
         self::assertTrue($checker->isGranted(DnsPermission::View, $tenant, $actor));
         self::assertFalse($checker->isGranted(DnsPermission::Delete, $tenant, $actor, new DnsSubjectRef($connection)));
 
-        $seen = [];
-        $dispatcher->addListener(DnsKitEvents::ZONE_ACCESS_CHECK, static function (ZoneAccessCheckEvent $event) use (&$seen): void {
-            $seen[] = $event->name();
-            $event->grant();
-        });
-        $dispatcher->addListener(DnsKitEvents::RECORD_ACCESS_CHECK, static function (RecordAccessCheckEvent $event) use (&$seen): void {
-            $seen[] = $event->name();
-            $event->deny();
-            $event->grant();
-        });
-        $dispatcher->addListener(DnsKitEvents::CONNECTION_ACCESS_CHECK, static function (ConnectionAccessCheckEvent $event) use (&$seen): void {
-            $seen[] = $event->name();
-        });
-        self::assertTrue($checker->isGranted(DnsPermission::Delete, $tenant, $actor, new DnsSubjectRef($connection, new ProviderZoneId('z1'))), 'a listener grants a zone');
-        self::assertFalse($checker->isGranted(DnsPermission::View, $tenant, $actor, new DnsSubjectRef($connection, new ProviderZoneId('z1'), new ProviderRecordId('r1'))), 'a deny wins');
-        self::assertTrue($checker->isGranted(DnsPermission::View, $tenant, $actor, new DnsSubjectRef($connection)));
-        self::assertSame([DnsKitEvents::ZONE_ACCESS_CHECK, DnsKitEvents::RECORD_ACCESS_CHECK, DnsKitEvents::CONNECTION_ACCESS_CHECK], $seen);
+        /** @var ArrayObject<string, list<string>> $log */
+        $log = new ArrayObject(['seen' => [], 'denied' => []]);
+        foreach ([DnsKitEvents::CONNECTION_ACCESS_CHECK, DnsKitEvents::ZONE_ACCESS_CHECK, DnsKitEvents::RECORD_ACCESS_CHECK] as $name) {
+            $dispatcher->addListener($name, static function (DnsAccessCheckEvent $event) use ($log): void {
+                $log['seen'] = [...(array) $log['seen'], $event->name()];
+                if (in_array($event->name(), (array) $log['denied'], true)) {
+                    $event->deny();
+                    $event->grant();
+                }
+            });
+        }
+        $zone   = new DnsSubjectRef($connection, new ProviderZoneId('z1'));
+        $record = new DnsSubjectRef($connection, new ProviderZoneId('z1'), new ProviderRecordId('r1'));
 
-        $event = DnsAccessCheckEvent::of(DnsPermission::Edit, $tenant, null, null, true);
-        self::assertInstanceOf(ConnectionAccessCheckEvent::class, $event);
+        // The chain: connection, then zone, then record.
+        self::assertTrue($checker->isGranted(DnsPermission::View, $tenant, $actor, $record));
+        self::assertSame([DnsKitEvents::CONNECTION_ACCESS_CHECK, DnsKitEvents::ZONE_ACCESS_CHECK, DnsKitEvents::RECORD_ACCESS_CHECK], $log['seen']);
+
+        // A connection deny covers its zones and records (ZFY-F2); the chain stops there.
+        $log['seen']   = [];
+        $log['denied'] = [DnsKitEvents::CONNECTION_ACCESS_CHECK];
+        self::assertFalse($checker->isGranted(DnsPermission::View, $tenant, $actor, $record));
+        self::assertFalse($checker->isGranted(DnsPermission::View, $tenant, $actor, $zone));
+        self::assertSame([DnsKitEvents::CONNECTION_ACCESS_CHECK, DnsKitEvents::CONNECTION_ACCESS_CHECK], $log['seen']);
+        $log['denied'] = [DnsKitEvents::RECORD_ACCESS_CHECK];
+        self::assertFalse($checker->isGranted(DnsPermission::View, $tenant, $actor, $record), 'a record deny');
+        self::assertTrue($checker->isGranted(DnsPermission::View, $tenant, $actor, $zone));
+
+        // A grant at one level carries down the chain.
+        $granting = new EventDispatcher();
+        $granting->addListener(DnsKitEvents::CONNECTION_ACCESS_CHECK, static fn (DnsAccessCheckEvent $event) => $event->grant());
+        $grantedBy = new EventDnsAccessChecker(new GrantChecker([]), $granting);
+        self::assertTrue($grantedBy->isGranted(DnsPermission::Delete, $tenant, $actor, $record));
+        self::assertSame([ConnectionAccessCheckEvent::class], DnsAccessCheckEvent::chain(null));
+        self::assertSame([ConnectionAccessCheckEvent::class, ZoneAccessCheckEvent::class, RecordAccessCheckEvent::class], DnsAccessCheckEvent::chain($record));
+
+        $event = new ConnectionAccessCheckEvent(DnsPermission::Edit, $tenant, null, null, true);
         self::assertFalse($event->isDenied());
         $event->deny();
         self::assertTrue($event->isDenied());

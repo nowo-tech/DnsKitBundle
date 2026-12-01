@@ -281,8 +281,34 @@ final class SnapshotRefreshTest extends TestCase
         $this->h->refresher->refreshNow(Harness::ctx(), $this->conn, RefreshReason::Manual);
         self::assertSame([['acme', $this->conn->value, 'follow_up']], $this->h->queue->sent);
 
+        // A request made during a run that then loses its lease (or fails) is sent again too (ZFY-F7).
+        $this->h->queue->sent      = [];
+        $this->h->sleeper->waits   = [];
+        $this->h->sleeper->onSleep = function (int $wait): void {
+            if ($wait === 1) {
+                $this->h->refresher->request(Harness::ctx(), $this->conn);
+                $this->h->connection->executeStatement('UPDATE ' . (new TableNames())->refreshState() . ' SET lease_holder = ?', ['thief']);
+            }
+        };
+        self::assertSame(RefreshReport::SKIP_RUNNING, $this->h->refresher->refreshNow(Harness::ctx(), $this->conn)->skipReason);
+        self::assertSame([['acme', $this->conn->value, 'follow_up']], $this->h->queue->sent);
+        $this->h->sleeper->onSleep = null;
+
+        // A queue that cannot take the resend does not fail the run (best effort).
+        $this->h->clock->sleep(400);
+        $this->h->sleeper->waits   = [];
+        $this->h->sleeper->onSleep = function (int $wait): void {
+            if ($wait === 1) {
+                $this->h->refresher->request(Harness::ctx(), $this->conn);
+                $this->h->queue->fail = true;
+            }
+        };
+        self::assertSame(RefreshOutcome::Refreshed, $this->h->refresher->refreshNow(Harness::ctx(), $this->conn)->outcome);
+        self::assertTrue($this->h->logger->has('DNS kit could not send a request made during a refresh.'));
+        $this->h->sleeper->onSleep = null;
+
         $this->h->queue->fail = true;
-        $this->h->clock->sleep(60);
+        $this->h->clock->sleep(400);
         $this->h->refresher->followUp(new TenantRef('acme'), $this->conn);
         self::assertTrue($this->h->logger->has('DNS kit could not request the follow-up refresh of a write.'));
     }
@@ -293,6 +319,14 @@ final class SnapshotRefreshTest extends TestCase
         $other   = new ConnectionId($this->h->connect('globex', 'Other'));
         $reports = $this->h->refresher->refreshTenant(Harness::ctx());
         self::assertCount(1, $reports);
+        $gone = new ConnectionId($this->h->connect('acme', 'Gone'));
+        $this->h->connection->executeStatement("UPDATE nowo_dns_connection SET status = 'removing' WHERE id = ?", [$gone->value]);
+        $skipped = [];
+        foreach ($this->h->refresher->refreshTenant(Harness::ctx()) as $report) {
+            $skipped[$report->connection->value] = $report->skipReason;
+        }
+        self::assertSame(RefreshReport::SKIP_CONNECTION, $skipped[$gone->value], 'one removed connection does not stop the others');
+        self::assertNull($skipped[$this->conn->value]);
         $this->h->checker->disabled = ['globex'];
         $all                        = $this->h->refresher->refreshAll();
         self::assertSame([RefreshOutcome::Refreshed, RefreshOutcome::Skipped], $this->outcomes($all, [$this->conn, $other]));

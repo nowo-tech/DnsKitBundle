@@ -24,7 +24,10 @@ use Nowo\DnsKitBundle\Bridge\AuditKit\AuditKitDnsAuditSink;
 use Nowo\DnsKitBundle\Bridge\DoctrineEncrypt\DoctrineEncryptDnsSecretBox;
 use Nowo\DnsKitBundle\Bridge\InstanceSettings\DnsKitSettingsSection;
 use Nowo\DnsKitBundle\Bridge\InstanceSettings\InstanceSettingsDnsKitSettingsProvider;
+use Nowo\DnsKitBundle\Bridge\Messenger\MessengerDnsConnectionPurgeQueue;
 use Nowo\DnsKitBundle\Bridge\Messenger\MessengerDnsRefreshQueue;
+use Nowo\DnsKitBundle\Bridge\Messenger\PurgeDnsConnection;
+use Nowo\DnsKitBundle\Bridge\Messenger\PurgeDnsConnectionHandler;
 use Nowo\DnsKitBundle\Bridge\Messenger\RefreshDnsConnection;
 use Nowo\DnsKitBundle\Bridge\Messenger\RefreshDnsConnectionHandler;
 use Nowo\DnsKitBundle\Bridge\Scheduler\DnsKitScheduleProvider;
@@ -33,6 +36,7 @@ use Nowo\DnsKitBundle\Bridge\Scheduler\RefreshAllDnsConnectionsHandler;
 use Nowo\DnsKitBundle\Domain\Port\DnsAccessCheckerInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsActorResolverInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsAuditSinkInterface;
+use Nowo\DnsKitBundle\Domain\Port\DnsConnectionPurgeQueueInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsConnectionStoreInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsDataEraserInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsEventPublisherInterface;
@@ -62,6 +66,7 @@ use Nowo\DnsKitBundle\Infrastructure\Secret\SodiumDnsSecretBox;
 use Nowo\DnsKitBundle\Infrastructure\Support\AlwaysEnabledDnsTenantGate;
 use Nowo\DnsKitBundle\Infrastructure\Support\ClockDnsSleeper;
 use Nowo\DnsKitBundle\Infrastructure\Support\ConfiguredDnsKitSettingsProvider;
+use Nowo\DnsKitBundle\Infrastructure\Support\DeferredDnsConnectionPurgeQueue;
 use Nowo\DnsKitBundle\Infrastructure\Support\DeferredDnsRefreshQueue;
 use Nowo\DnsKitBundle\Infrastructure\Support\PsrLogDnsAuditSink;
 use Nowo\DnsKitBundle\Infrastructure\Support\SingleTenantResolver;
@@ -152,6 +157,9 @@ final class ServiceDefinitions
 
     /** Service id of the refresh queue chosen by `refresh.queue: auto` (set by the pass). */
     public const QUEUE_AUTO = self::P . 'refresh_queue.auto';
+
+    /** Service id of the connection purge queue chosen by `refresh.queue: auto` (set by the pass). */
+    public const PURGE_AUTO = self::P . 'purge_queue.auto';
 
     /**
      * Registers the services.
@@ -390,7 +398,7 @@ final class ServiceDefinitions
         $container->setDefinition(DnsSnapshotMaintenance::class, new Definition(DnsSnapshotMaintenance::class, [new Reference(DnsDataEraserInterface::class), $runner, $settings, $clock, $snapshotStore]));
         $container->setDefinition(DnsConnectionService::class, new Definition(DnsConnectionService::class, [
             $guard, $registry, $store, $access, new Reference(DnsSecretBoxInterface::class), $runner, $writes, $settings, new Reference(DnsIdGeneratorInterface::class), $clock,
-            $snapshot ? new Reference(DnsDataEraserInterface::class) : null, $snapshot ? new Reference(DnsSnapshotMaintenance::class) : null,
+            $snapshot ? new Reference(DnsDataEraserInterface::class) : null, $snapshot ? new Reference(DnsConnectionPurgeQueueInterface::class) : null,
         ]));
         $container->setAlias(DnsConnectionServiceInterface::class, DnsConnectionService::class)->setPublic(true);
         $container->setDefinition(DnsZoneService::class, new Definition(DnsZoneService::class, [$guard, $registry, $access, $writes, $settings, $clock, $snapshotStore, $refresher]));
@@ -421,10 +429,12 @@ final class ServiceDefinitions
         $container->setAlias(DnsSleeperInterface::class, ClockDnsSleeper::class);
 
         $container->setDefinition(DeferredDnsRefreshQueue::class, new Definition(DeferredDnsRefreshQueue::class));
+        $container->setDefinition(DeferredDnsConnectionPurgeQueue::class, new Definition(DeferredDnsConnectionPurgeQueue::class));
         $messenger = interface_exists(MessageBusInterface::class);
         $queue     = $config['refresh']['queue'];
         if ($messenger) {
             $container->setDefinition(MessengerDnsRefreshQueue::class, new Definition(MessengerDnsRefreshQueue::class, [new Reference(MessageBusInterface::class)]));
+            $container->setDefinition(MessengerDnsConnectionPurgeQueue::class, new Definition(MessengerDnsConnectionPurgeQueue::class, [new Reference(MessageBusInterface::class)]));
         }
         Requirement::check($queue !== 'messenger' || $messenger, 'nowo_dns_kit.refresh.queue: messenger needs symfony/messenger (composer require symfony/messenger) and framework.messenger.');
         // `auto`: DnsKitPass picks Messenger when a message bus service exists, else the deferred queue.
@@ -433,8 +443,14 @@ final class ServiceDefinitions
             'none'      => DeferredDnsRefreshQueue::class,
             default     => self::QUEUE_AUTO,
         })->setPublic(true);
+        $container->setAlias(DnsConnectionPurgeQueueInterface::class, match ($queue) {
+            'messenger' => MessengerDnsConnectionPurgeQueue::class,
+            'none'      => DeferredDnsConnectionPurgeQueue::class,
+            default     => self::PURGE_AUTO,
+        });
         if ($queue === 'auto') {
             $container->setAlias(self::QUEUE_AUTO, DeferredDnsRefreshQueue::class);
+            $container->setAlias(self::PURGE_AUTO, DeferredDnsConnectionPurgeQueue::class);
         }
 
         $container->setDefinition(DnsSnapshotRefresher::class, (new Definition(DnsSnapshotRefresher::class, [
@@ -458,6 +474,8 @@ final class ServiceDefinitions
         $container->setAlias(DnsSnapshotReaderInterface::class, DnsSnapshotReader::class)->setPublic(true);
 
         if ($messenger) {
+            $container->setDefinition(PurgeDnsConnectionHandler::class, (new Definition(PurgeDnsConnectionHandler::class, [new Reference(DnsSnapshotMaintenance::class), $logger]))
+                ->addTag('messenger.message_handler', ['handles' => PurgeDnsConnection::class])->addTag('monolog.logger', ['channel' => 'dns_kit']));
             $container->setDefinition(RefreshDnsConnectionHandler::class, (new Definition(RefreshDnsConnectionHandler::class, [new Reference(DnsSnapshotRefresherInterface::class), $logger]))
                 ->addTag('messenger.message_handler', ['handles' => RefreshDnsConnection::class])->addTag('monolog.logger', ['channel' => 'dns_kit']));
         }
@@ -466,7 +484,7 @@ final class ServiceDefinitions
             Requirement::check($messenger && class_exists(RecurringMessage::class), 'nowo_dns_kit.refresh.scheduler.enabled needs symfony/scheduler and symfony/messenger (composer require symfony/scheduler symfony/messenger).');
             Requirement::check(class_exists('Cron\\CronExpression'), 'nowo_dns_kit.refresh.scheduler.enabled needs dragonmantank/cron-expression for the cron expression (composer require dragonmantank/cron-expression).');
             $container->setDefinition(DnsKitScheduleProvider::class, (new Definition(DnsKitScheduleProvider::class, [$scheduler['cron']]))->addTag('scheduler.schedule_provider', ['name' => DnsKitScheduleProvider::NAME]));
-            $container->setDefinition(RefreshAllDnsConnectionsHandler::class, (new Definition(RefreshAllDnsConnectionsHandler::class, [new Reference(DnsSnapshotRefresher::class)]))
+            $container->setDefinition(RefreshAllDnsConnectionsHandler::class, (new Definition(RefreshAllDnsConnectionsHandler::class, [new Reference(DnsSnapshotRefresher::class), new Reference(DnsSnapshotMaintenance::class)]))
                 ->addTag('messenger.message_handler', ['handles' => RefreshAllDnsConnections::class]));
         }
     }
@@ -519,6 +537,7 @@ final class ServiceDefinitions
                 SchemaCheckCommand::class                                                             => [new Reference(self::P . 'connection'), new Reference(TableNames::class), $snapshot],
                 RefreshCommand::class                                                                 => [new Reference(DnsSnapshotRefresher::class), new Reference(CommandSupport::class)],
                 SnapshotPurgeCommand::class, ConnectionPurgeCommand::class, TenantEraseCommand::class => [new Reference(DnsSnapshotMaintenance::class)],
+                ConnectionRemoveCommand::class                                                        => [new Reference(DnsConnectionServiceInterface::class), new Reference(CommandSupport::class), $snapshot ? new Reference(DnsSnapshotMaintenance::class) : null],
                 default                                                                               => [new Reference(DnsConnectionServiceInterface::class), new Reference(CommandSupport::class)],
             };
             $container->setDefinition($class, (new Definition($class, $arguments))->addTag('console.command', ['command' => $name]));

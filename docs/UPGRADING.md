@@ -20,13 +20,15 @@ Nothing changes unless you opt in; no configuration key was renamed and no table
    `DnsRecordServiceInterface::update()` / `delete()` is checked against the snapshot row (`DNS_010` when stale)
    instead of being refused with `expected_version_unsupported`; `DnsZoneDeleted::$recordCountAtDeletion` is filled.
    With the snapshot off, nothing changes.
-4. With the snapshot on, removing a connection marks it `removing` and deletes its snapshot in chunks; a conflict
-   after that answers `CONFLICT_002` and `nowo:dns-kit:connection:purge` finishes the removal.
+4. With the snapshot on, removing a connection marks it `removing` (it disappears from every list at once) and the
+   purge of its snapshot runs off the request: route `PurgeDnsConnection` to an async transport, or cron
+   `nowo:dns-kit:connection:purge` without Messenger.
 5. Pages: `ui.enabled: true` and import `@NowoDnsKitBundle/Resources/config/routes.php`
    ([CONFIGURATION.md](CONFIGURATION.md#pages-020)).
-6. Access-check events: the guard now dispatches `nowo_dns_kit.connection_access_check`, `zone_access_check` and
-   `record_access_check` for every person check (the default answer is your checker's; nothing changes without
-   listeners).
+6. Access-check events: the guard now dispatches the chain `nowo_dns_kit.connection_access_check`, then
+   `zone_access_check`, then `record_access_check` (as far as the subject goes) for every person check; a deny at any
+   level wins. Lists (`DnsConnectionServiceInterface::list()`, the reader) are filtered per object. Without listeners
+   and with a tenant-level checker nothing changes.
 7. If you implement `DnsSnapshotRefresherInterface` or `DnsSnapshotReaderInterface` yourself, note they are new in
    0.2.0; no existing interface gained a method.
 

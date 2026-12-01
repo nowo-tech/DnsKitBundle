@@ -69,7 +69,8 @@ interface DnsConnectionServiceInterface
     public function recheck(DnsCommandContext $context, ConnectionId $id): ConnectionView;
 
     /**
-     * The tenant's connections.
+     * The tenant's connections the context may view (`View` for the list, then per connection: a connection a
+     * listener or a per-object checker refuses is left out; 0.2.0), without the ones being removed.
      *
      * @throws DnsKitException
      *

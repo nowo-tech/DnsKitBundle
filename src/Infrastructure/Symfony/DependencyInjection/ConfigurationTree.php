@@ -52,6 +52,14 @@ final class ConfigurationTree
                     return !self::enabled($config, 'snapshot') && (self::enabled($config, 'ui') || self::enabled($config['refresh'] ?? null, 'scheduler'));
                 })
                 ->thenInvalid('nowo_dns_kit.ui.enabled and refresh.scheduler.enabled need snapshot.enabled: true (the pages and the schedule read and refresh the snapshot).')
+            ->end()
+            ->validate()
+                ->ifTrue(static function (mixed $config): bool {
+                    $refresh = is_array($config) && is_array($config['refresh'] ?? null) ? $config['refresh'] : [];
+
+                    return self::enabled($refresh, 'scheduler') && ($refresh['queue'] ?? 'auto') === 'none';
+                })
+                ->thenInvalid('nowo_dns_kit.refresh.scheduler.enabled sends Messenger messages: it cannot run with refresh.queue: none (cron nowo:dns-kit:refresh --all instead).')
             ->end();
     }
 

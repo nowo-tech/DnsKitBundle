@@ -131,15 +131,17 @@ removes it. **Acceptance**: every POST carries its CSRF token; the token is neve
   bridge fanning out one message per connection; `nowo:dns-kit:refresh`.
 - **FR-SNAP-004**: Snapshot reader (zones, zone, records, connection states) behind `View`, tenant-scoped, paged;
   `expectedVersion` of zone and record writes checked against the snapshot rows before any provider call.
-- **FR-SNAP-005**: Tombstones kept `snapshot.tombstone_days` and purged; chunked connection removal resumable by
-  `connection:purge`; `tenant:erase`.
+- **FR-SNAP-005**: Tombstones kept `snapshot.tombstone_days` and purged; connection removal marks `removing` and defers
+  the keyset-paged chunked purge (Messenger `PurgeDnsConnection`, else `connection:purge` / Scheduler bridge);
+  `tenant:erase`.
 
 ### Pages and access events (0.2.0)
 
 - **FR-UI-001**: Optional UiKit pages (`ui.enabled`, routes file): connections with *Test connection*, relabel,
   token replacement, check, refresh (202), removal; zone list and zone records; deny by default, CSRF on every POST,
   404 for foreign ids, 403 page for a refused permission or a gated tenant.
-- **FR-UI-002**: Access-check events (connection, zone, record) dispatched for every person check; a deny wins.
+- **FR-UI-002**: Access-check events dispatched as a chain (connection → zone → record) for every person check; a deny
+  at any level wins; lists filtered per object (connections, zones, records).
 
 ## Success criteria
 
