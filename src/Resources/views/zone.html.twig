@@ -2,7 +2,7 @@
   One zone with its records from the snapshot (contract section 16; no provider call): UiKit list scaffold of the
   records with the zone facts above them. Variables: page (View\ListPage from DnsKitPages::zone(): rows =
   RecordSnapshotView; filters search / type; pagination; header action "Open in Cloudflare"), zone (ZoneSnapshotView),
-  now. TXT content is public DNS data and is shown to View only.
+  now, truncated / scan_max (a filtered list cut at the reader's scan cap). TXT content is public DNS data and is shown to View only.
 #}
 {% extends '@NowoUiKit/page/list.html.twig' %}
 {% trans_default_domain 'NowoDnsKitBundle' %}
@@ -23,6 +23,7 @@
         <dt>{{ 'ui.zone.records'|trans }}</dt>
         <dd>{{ zone.recordCount }}</dd>
     </dl>
+    {{ include('@NowoDnsKit/_truncated.html.twig', {truncated: truncated|default(false), scan_max: scan_max|default(0), bundle: _b}) }}
     {{ parent() }}
 {% endblock %}
 

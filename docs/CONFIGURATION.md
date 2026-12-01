@@ -195,7 +195,7 @@ Messenger handler. Writes then stamp the snapshot, accept `expectedVersion` and 
 | No Messenger | `refresh.queue: none` (or Messenger absent): requests are recorded; cron `bin/console nowo:dns-kit:refresh --all --requested` every minute or so |
 | Scheduled refresh of every tenant | `refresh.scheduler.enabled: true` (`symfony/scheduler`, `dragonmantank/cron-expression`), consume `scheduler_nowo_dns_kit`; or cron `nowo:dns-kit:refresh --all` |
 | Tombstone purge | cron `nowo:dns-kit:snapshot:purge` daily |
-| Removed connections | Messenger: route `Nowo\DnsKitBundle\Bridge\Messenger\PurgeDnsConnection` to an async transport; without Messenger: cron `nowo:dns-kit:connection:purge` (the Scheduler bridge runs it too) |
+| Removed connections | Messenger: route `Nowo\DnsKitBundle\Bridge\Messenger\PurgeDnsConnection` to an async transport; **without a Messenger purge (`refresh.queue: none`, or `auto` with no message bus) a cron `nowo:dns-kit:connection:purge` is required** (every few minutes; the Scheduler bridge runs it too). The token is blanked at removal; the snapshot waits for the purge |
 
 **Routing (Messenger).** Route `RefreshDnsConnection` and `PurgeDnsConnection` to an **asynchronous** transport: with
 no routing, Messenger handles them synchronously and the refresh would run inside the web request that asked for it.
@@ -219,7 +219,7 @@ nowo_dns_kit:
 
 Put `ui.path_prefix` behind your firewall (`access_control` with `IS_AUTHENTICATED`); the pages deny by default
 through the access checker and its events ([USAGE.md](USAGE.md#pages)). They need `symfony/twig-bundle`,
-`symfony/form`, `symfony/security-csrf` and `nowo-tech/ui-kit-bundle` ^2.74 (`twig/extra-bundle` and
+`symfony/form`, `symfony/security-csrf` and `nowo-tech/ui-kit-bundle` ^2.77 (`twig/extra-bundle` and
 `twig/string-extra` are requirements of the kit); a missing one fails the build with its name, and so does form CSRF
 protection switched off (`framework.csrf_protection`, `framework.form.csrf_protection`).
 

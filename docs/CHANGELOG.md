@@ -12,6 +12,48 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+Target 0.2.1 (delta audit ZGB of 0.2.0).
+
+### Fixed
+
+- A purge hand-off that fails after a committed removal (transport down, a handler run inline that fails) is logged
+  instead of answering 500; `connection:purge` or the Scheduler bridge finishes the connection (ZGB-L1).
+- A refresh racing a connection removal no longer leaves orphan state, zone or record rows: the request, lease and
+  apply units lock the connection row first and require it active; a run whose connection is removed mid-way stops
+  (skipped, reason `connection`) (ZGB-L2).
+- The live lists (`DnsZoneServiceInterface::listLive()`, `DnsRecordServiceInterface::listLive()`) leave out zones and
+  records the person may not view, like the snapshot reader (ZGB-L4).
+- A narrowed snapshot list (search, status, expiry, record type) counts only the rows the person may view in
+  `total`, so a total is no longer an oracle on the content of hidden records (ZGB-L5). It is read only as far as the
+  requested page needs (2000 matches at most): `SnapshotPage` gains `exactTotal`, `truncated` and `hasMore()`, the
+  total is exact only when the read ended without filling the page plus one row, else a lower bound made only of the
+  request and the returned page (offset + rows shown + 1 when another permitted row was found; never a count of the
+  rows read, so neither the total nor its exactness depends on hidden rows), paging works up to the cap with previous / next
+  links (no "of N") when the total is not exact, and the pages say "More than 2000 matches… refine the search" past
+  it (ZGE-M1, ZGE-L1, ZGH-L1, ZGH-L2). The pages need `nowo-tech/ui-kit-bundle` ^2.77 (conflict with older).
+- The scheduled tick sends its refresh requests before it finishes pending removals; a failed request or a purge
+  conflict there is logged and never stops the other step (ZGB-L6, ZGE-L3).
+- A run whose connection is found invalid mid-way is recorded as failed (`DNS_004`, lease freed) instead of being
+  skipped silently (ZGE-I1).
+- The pending-removal loop pages over the raw rows: a malformed row no longer ends it early (ZGB-I1).
+- `nowo:dns-kit:connection:remove` exits 0 with "removed; purge pending" when only the purge after the committed
+  removal meets a lock conflict (ZGB-I3).
+
+### Changed
+
+- Removing a connection with the snapshot on blanks its sealed token in the same unit as the `removing` mark; the
+  rotation command skips connections being removed (ZGB-L3).
+- A deny on a connection, zone or record the person may not even view (the permission is held, `View` on the object
+  is refused) is "not found" (`DNS_002`, page 404) instead of "forbidden" (403) in every service and page; a refusal
+  on an object the person can view stays 403; a zone list filtered on a hidden connection is empty, like one
+  filtered on an unknown connection (ZGB-I2, ZGE-L2, ZGH-L3).
+- The key id `removed` is reserved and refused by both secret boxes (ZGE-I3).
+- Docs: a cron for `nowo:dns-kit:connection:purge` is required whenever the purge is not sent through Messenger
+  (`refresh.queue: none`, or `auto` with no message bus) (ZGB-L3); a write's follow-up refresh request is skipped for
+  every connection that is not active (removing **or invalid**), which the 0.2.0 entry below described as removing
+  only (ZGB-I5); access-check subjects carry provider zone and record ids (ZGB-I4); run `connection:purge` once after
+  updating, as connections already `removing` keep their real sealed token until purged (ZGE-I2).
+
 ## [0.2.0] - 2026-12-01
 
 Target 0.2.0 (contract sections 9 and 16, Q-DNS-9, Q-DNS-10, Q-DNS-12; immediate audit of the permissions UI before

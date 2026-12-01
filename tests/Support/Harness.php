@@ -147,7 +147,7 @@ final class Harness
         $this->maintenance = new DnsSnapshotMaintenance($this->eraser, $this->runner, $this->settings, $this->clock, $withSnapshot ? $this->snapshot : null);
         $this->refresher   = new DnsSnapshotRefresher($guard, $this->registry, $this->access, $this->store, $this->snapshot, $this->runner, $this->writes, new SymfonyDnsEventPublisher($this->events), $this->queue, $this->settings, $ids, $this->sleeper, $this->clock, $this->logger);
         $this->reader      = new DnsSnapshotReader($guard, $this->snapshot, $this->store, $this->clock);
-        $this->connections = new DnsConnectionService($guard, $this->registry, $this->store, $this->access, $this->box, $this->runner, $this->writes, $this->settings, $ids, $this->clock, $withSnapshot ? $this->eraser : null, $withSnapshot ? $this->purges : null);
+        $this->connections = new DnsConnectionService($guard, $this->registry, $this->store, $this->access, $this->box, $this->runner, $this->writes, $this->settings, $ids, $this->clock, $withSnapshot ? $this->eraser : null, $withSnapshot ? $this->purges : null, $this->logger);
         $this->zones       = new DnsZoneService($guard, $this->registry, $this->access, $this->writes, $this->settings, $this->clock, $withSnapshot ? $this->snapshot : null, $withSnapshot ? $this->refresher : null);
         $this->records     = new DnsRecordService($guard, $this->registry, $this->access, $this->writes, $this->clock, $withSnapshot ? $this->snapshot : null, $withSnapshot ? $this->refresher : null);
         $this->rotation    = new SecretRotation($this->store, $this->box, $this->runner, $this->clock);

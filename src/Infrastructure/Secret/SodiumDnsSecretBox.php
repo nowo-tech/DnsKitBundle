@@ -44,13 +44,14 @@ final readonly class SodiumDnsSecretBox implements DnsSecretBoxInterface
      * @param array<string, string> $keys key id => 32 raw bytes
      * @param string $current the key id that seals
      *
-     * @throws LogicException a key that is not 32 bytes, a bad key id, or a current key that is not listed
+     * @throws LogicException a key that is not 32 bytes, a bad or reserved (`removed`) key id, or a current key that is
+     *                        not listed
      */
     public function __construct(#[SensitiveParameter] private array $keys, private string $current)
     {
         foreach ($keys as $id => $key) {
-            if (preg_match(SealedSecret::KEY_ID_PATTERN, (string) $id) !== 1 || !is_string($key) || strlen($key) !== SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES) {
-                throw new LogicException('nowo_dns_kit.secrets.keys maps key ids (1-16 characters of a-z, 0-9, "_" or "-") to 32-byte keys (base64 in the environment).');
+            if (preg_match(SealedSecret::KEY_ID_PATTERN, (string) $id) !== 1 || (string) $id === SealedSecret::REMOVED || !is_string($key) || strlen($key) !== SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES) {
+                throw new LogicException('nowo_dns_kit.secrets.keys maps key ids (1-16 characters of a-z, 0-9, "_" or "-"; "removed" is reserved) to 32-byte keys (base64 in the environment).');
             }
         }
         if (!array_key_exists($current, $keys)) {

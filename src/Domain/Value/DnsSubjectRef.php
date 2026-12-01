@@ -6,7 +6,7 @@ namespace Nowo\DnsKitBundle\Domain\Value;
 
 /**
  * What an access check is about, for per-object rules: a connection, optionally one of its zones and records
- * (provider ids in 0.1.0; snapshot ids from 0.2.0).
+ * by their provider ids (the same ids in live calls and snapshot reads; never snapshot row ids).
  */
 final readonly class DnsSubjectRef
 {

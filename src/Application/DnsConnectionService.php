@@ -34,7 +34,9 @@ use Nowo\DnsKitBundle\Domain\Value\DnsSubjectRef;
 use Nowo\DnsKitBundle\Domain\Value\ProviderKey;
 use Nowo\DnsKitBundle\Domain\Value\SecretContext;
 use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
 use SensitiveParameter;
+use Throwable;
 
 /**
  * {@see DnsConnectionServiceInterface}: the guard first, the provider check outside any unit, then one short unit
@@ -59,6 +61,7 @@ final readonly class DnsConnectionService implements DnsConnectionServiceInterfa
         private ClockInterface $clock,
         private ?DnsDataEraserInterface $eraser = null,
         private ?DnsConnectionPurgeQueueInterface $purges = null,
+        private ?LoggerInterface $logger = null,
     ) {
     }
 
@@ -153,15 +156,16 @@ final readonly class DnsConnectionService implements DnsConnectionServiceInterfa
             return;
         }
 
-        // 0.2.0 (contract section 10, audit ZFY-F4): mark removing (version) — the connection is then gone everywhere —
-        // and hand the chunked deletion of its snapshot and row to the purge queue (Messenger, else
-        // `connection:purge` / the Scheduler bridge): never a large delete inside this call.
+        // 0.2.0 (contract section 10, audit ZFY-F4): mark removing (version) and blank the sealed token in the same
+        // unit (ZGB-L3) — the connection is then gone everywhere — and hand the chunked deletion of its snapshot and
+        // row to the purge queue (Messenger, else `connection:purge` / the Scheduler bridge): never a large delete
+        // inside this call.
         $now = $this->clock->now();
         if (!$this->runner->write(static fn (): bool => $eraser->markRemoving($context->tenant, $id, $expectedVersion, $now))) {
             throw $this->connections->find($context->tenant, $id) instanceof ConnectionRecord ? new StaleDnsRecordException() : new DnsNotFoundException();
         }
         $this->writes->publish(new DnsConnectionRemoved($context->tenant, $context->actor, $id, $this->clock->now(), $current->provider));
-        $this->purges?->enqueue($context->tenant, $id);
+        $this->handOffPurge($context, $id);
     }
 
     /**
@@ -196,6 +200,20 @@ final readonly class DnsConnectionService implements DnsConnectionServiceInterfa
         }
 
         return $views;
+    }
+
+    /**
+     * Hands the purge of a removed connection to the queue. The removal is committed by then, so a queue that cannot
+     * take it (transport down, a handler run inline that fails) is logged and never fails the call (ZGB-L1):
+     * `nowo:dns-kit:connection:purge` or the Scheduler bridge finishes every connection left `removing`.
+     */
+    private function handOffPurge(DnsCommandContext $context, ConnectionId $id): void
+    {
+        try {
+            $this->purges?->enqueue($context->tenant, $id);
+        } catch (Throwable $e) {
+            $this->logger?->warning('DNS kit could not hand off the purge of a removed connection; connection:purge finishes it.', ['connection' => $id->value, 'exception_class' => $e::class]);
+        }
     }
 
     /**

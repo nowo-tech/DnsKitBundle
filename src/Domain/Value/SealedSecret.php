@@ -23,6 +23,9 @@ final readonly class SealedSecret
     /** Longest envelope in bytes. */
     public const MAX_BYTES = 4096;
 
+    /** Key id and payload of the blank envelope a removed connection keeps until its row is purged (no secret). */
+    public const REMOVED = 'removed';
+
     /**
      * @param string $keyId the sealing key's id
      * @param string $payload base64url (no padding) of the box's output
@@ -49,6 +52,15 @@ final readonly class SealedSecret
         }
 
         return new self($parts[1], $parts[2]);
+    }
+
+    /**
+     * The blank envelope stored over a removed connection's token (ZGB-L3): well-formed, holds no secret, opens
+     * nothing.
+     */
+    public static function removed(): self
+    {
+        return new self(self::REMOVED, self::REMOVED);
     }
 
     /**

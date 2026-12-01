@@ -1,0 +1,4 @@
+{#- Shown when a filtered list was cut at the reader's scan cap (ZGE-M1). Variables: truncated, scan_max, bundle. -#}
+{% if truncated|default(false) %}
+    <div class="{{ nowo_ui_class('flash_warning', bundle) }}" role="status" data-testid="dns-truncated">{{ 'ui.notice.truncated'|trans({'%max%': scan_max}, 'NowoDnsKitBundle') }}</div>
+{% endif %}

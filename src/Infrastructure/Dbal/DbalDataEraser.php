@@ -11,6 +11,7 @@ use Doctrine\DBAL\ParameterType;
 use Nowo\DnsKitBundle\Domain\Enum\ConnectionStatus;
 use Nowo\DnsKitBundle\Domain\Port\DnsDataEraserInterface;
 use Nowo\DnsKitBundle\Domain\Value\ConnectionId;
+use Nowo\DnsKitBundle\Domain\Value\SealedSecret;
 use Nowo\DnsKitBundle\Domain\Value\TenantRef;
 
 use function count;
@@ -35,9 +36,13 @@ final readonly class DbalDataEraser implements DnsDataEraserInterface
      */
     public function markRemoving(TenantRef $tenant, ConnectionId $connection, int $expectedVersion, DateTimeImmutable $now): bool
     {
+        // The sealed token is blanked in the same statement (ZGB-L3): it never outlives the removal, even when the
+        // purge waits for a cron.
+        $blank = SealedSecret::removed();
+
         return $this->connection->executeStatement(
-            'UPDATE ' . $this->tables->connection() . ' SET status = ?, updated_at = ?, version = version + 1 WHERE tenant_id = ? AND id = ? AND version = ? AND status <> ?',
-            [ConnectionStatus::Removing->value, DbalValues::instant($now), $tenant->value, $connection->value, $expectedVersion, ConnectionStatus::Removing->value],
+            'UPDATE ' . $this->tables->connection() . ' SET status = ?, token_sealed = ?, token_key_id = ?, updated_at = ?, version = version + 1 WHERE tenant_id = ? AND id = ? AND version = ? AND status <> ?',
+            [ConnectionStatus::Removing->value, $blank->envelope(), $blank->keyId, DbalValues::instant($now), $tenant->value, $connection->value, $expectedVersion, ConnectionStatus::Removing->value],
         ) === 1;
     }
 
@@ -73,19 +78,26 @@ final readonly class DbalDataEraser implements DnsDataEraserInterface
      */
     public function removing(?string $afterId, int $limit): array
     {
-        $qb = $this->connection->createQueryBuilder()->select('tenant_id', 'id')->from($this->tables->connection())
-            ->where('status = :removing')->setParameter('removing', ConnectionStatus::Removing->value)->orderBy('id')->setMaxResults($limit);
-        if ($afterId !== null) {
-            $qb->andWhere('id > :after')->setParameter('after', $afterId);
-        }
+        // Keyset over the raw rows (ZGB-I1): a row skipped as malformed never shortens the page, so a page with fewer
+        // than $limit connections means none is left.
         $found = [];
-        foreach ($qb->executeQuery()->fetchAllAssociative() as $row) {
-            $tenant = DbalValues::string($row['tenant_id'] ?? null);
-            $id     = DbalValues::string($row['id'] ?? null);
-            if ($tenant !== null && $id !== null && ConnectionId::isValid($id)) {
-                $found[] = [new TenantRef($tenant), new ConnectionId($id)];
+        $after = $afterId;
+        do {
+            $qb = $this->connection->createQueryBuilder()->select('tenant_id', 'id')->from($this->tables->connection())
+                ->where('status = :removing')->setParameter('removing', ConnectionStatus::Removing->value)->orderBy('id')->setMaxResults($limit);
+            if ($after !== null) {
+                $qb->andWhere('id > :after')->setParameter('after', $after);
             }
-        }
+            $rows = $qb->executeQuery()->fetchAllAssociative();
+            foreach ($rows as $row) {
+                $tenant = DbalValues::string($row['tenant_id'] ?? null);
+                $id     = DbalValues::string($row['id'] ?? null) ?? '';
+                $after  = $id;
+                if ($tenant !== null && ConnectionId::isValid($id) && count($found) < $limit) {
+                    $found[] = [new TenantRef($tenant), new ConnectionId($id)];
+                }
+            }
+        } while (count($found) < $limit && count($rows) === $limit);
 
         return $found;
     }

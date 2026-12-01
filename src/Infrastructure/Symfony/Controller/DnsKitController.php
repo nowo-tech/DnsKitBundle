@@ -6,6 +6,7 @@ namespace Nowo\DnsKitBundle\Infrastructure\Symfony\Controller;
 
 use Nowo\DnsKitBundle\Application\DnsConnectionServiceInterface;
 use Nowo\DnsKitBundle\Application\DnsKitGuard;
+use Nowo\DnsKitBundle\Application\DnsSnapshotReader;
 use Nowo\DnsKitBundle\Application\DnsSnapshotReaderInterface;
 use Nowo\DnsKitBundle\Application\DnsSnapshotRefresherInterface;
 use Nowo\DnsKitBundle\Domain\Dto\ConnectionView;
@@ -67,9 +68,10 @@ use function preg_match;
  * records, all read from the snapshot (no provider call on page load), plus the refresh state of each connection.
  *
  * Access (REQ-UI-002): no signed-in user ⇒ the firewall's login / 401; the tenant gate off ⇒ 403 "not included"; a
- * refused permission ⇒ 403; a foreign or unknown id ⇒ 404. Every POST is a Symfony form with its CSRF token
- * (REQ-SEC-005). The services run the guard again (deny by default). *Refresh* only records a request and answers
- * 202 (Q-DNS-9); provider calls (add, replace, check, test) run outside any transaction. Stateless (worker mode).
+ * refused permission ⇒ 403; a foreign or unknown id, or a connection / zone the person may not view ⇒ 404. Every
+ * POST is a Symfony form with its CSRF token (REQ-SEC-005). The services run the guard again (deny by default).
+ * *Refresh* only records a request and answers 202 (Q-DNS-9); provider calls (add, replace, check, test) run outside
+ * any transaction. Stateless (worker mode).
  */
 final readonly class DnsKitController
 {
@@ -255,6 +257,8 @@ final readonly class DnsKitController
                 'page'        => $this->pages->zones($zones, $form->createView(), $labels, $query),
                 'connections' => $labels,
                 'now'         => $this->clock->now(),
+                'truncated'   => $zones->truncated,
+                'scan_max'    => DnsSnapshotReader::SEARCH_SCAN,
             ]);
         });
     }
@@ -277,9 +281,11 @@ final readonly class DnsKitController
             $query   = array_filter(['q' => $filter->search, 'type' => $type !== null ? $type->value : ''], static fn (string $v): bool => $v !== '');
 
             return $this->render('@NowoDnsKit/zone.html.twig', [
-                'page' => $this->pages->zone($zone, $records, $form->createView(), $query),
-                'zone' => $zone,
-                'now'  => $this->clock->now(),
+                'page'      => $this->pages->zone($zone, $records, $form->createView(), $query),
+                'zone'      => $zone,
+                'now'       => $this->clock->now(),
+                'truncated' => $records->truncated,
+                'scan_max'  => DnsSnapshotReader::SEARCH_SCAN,
             ]);
         });
     }
@@ -298,8 +304,8 @@ final readonly class DnsKitController
         } catch (DnsNotFoundException $e) {
             throw new NotFoundHttpException('Not found.', $e);
         } catch (DnsKitException $e) {
-            // A refused value (a search with invalid UTF-8, a bad page) is a 400 with its hint, never a 500 (ZFY-F10).
-            // A refused query value of a page is a bad request (400); other kit failures keep their own status.
+            // A refused query value (a search with invalid UTF-8, a bad page) is a 400 with its hint, never a 500
+            // (ZFY-F10); other kit failures keep their own status.
             return $this->render('@NowoUiKit/page/show.html.twig', ['page' => $this->pages->message('ui.error.title', $this->failureKey($e))], $e instanceof DnsValidationException ? Response::HTTP_BAD_REQUEST : $e->httpStatus());
         }
     }
@@ -445,7 +451,7 @@ final readonly class DnsKitController
             $this->guard->authorize($context, $permission, $subject);
 
             return true;
-        } catch (DnsAccessDeniedException) {
+        } catch (DnsAccessDeniedException|DnsNotFoundException) {
             return false;
         }
     }

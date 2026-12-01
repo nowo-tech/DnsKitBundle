@@ -234,8 +234,8 @@ Ok; Failed; Running }`.
 | Exception | When | Code | HTTP (UI / host mapping hint) |
 |---|---|---|---|
 | `DnsValidationException` | Bad VO / input; provider 400 with a mapped validation code | `DNS_001` | 422 |
-| `DnsNotFoundException` | Unknown or **foreign-tenant** connection / zone / record; provider 404 / "could not route" (`7003`, to verify) | `DNS_002` | 404 |
-| `DnsAccessDeniedException` | Checker or tenant gate denied | `DNS_003` | 403 (Beacon: 403, plan page for the gate) |
+| `DnsNotFoundException` | Unknown or **foreign-tenant** connection / zone / record; a connection / zone / record the person may not view (per-object deny with `View` refused too, 0.2.1); provider 404 / "could not route" (`7003`, to verify) | `DNS_002` | 404 |
+| `DnsAccessDeniedException` | Tenant gate denied, the permission refused as such, or a per-object deny on an object the person can view | `DNS_003` | 403 (Beacon: 403, plan page for the gate) |
 | `DnsAuthenticationException` | Token invalid, expired, disabled, revoked (401, `9109` / `10000` / `6003`, to verify) | `DNS_004` | 422 on connection forms; connection marked `invalid` |
 | `DnsScopeMissingException` | Provider 403 for a permission the token lacks | `DNS_005` | 403 with the missing `DnsScope` |
 | `DnsRateLimitedException` | 429 after the allowed retries; carries `retryAfterSeconds` | `DNS_006` | 429 + `Retry-After` |
@@ -355,7 +355,7 @@ the dist kit) is the conformance suite for later providers.
 ```php
 interface DnsAccessCheckerInterface
 {
-    /** Deny by default. $subject: connection / zone snapshot / record snapshot ids, for per-object rules. */
+    /** Deny by default. $subject: connection id, provider zone id, provider record id (as far as it goes), for per-object rules. */
     public function isGranted(DnsPermission $permission, TenantRef $tenant, ?ActorRef $actor, ?DnsSubjectRef $subject = null): bool;
 }
 interface DnsTenantGateInterface
@@ -778,7 +778,8 @@ which scope enables what, account-owned vs user tokens), `.github/SECURITY.md`. 
 5. Beacon block A needs the snapshot, which the requested split puts in bundle 0.2.0 (§20).
 6. "Id-only events" vs "TXT values hashed in payloads" and FR-011 audit content: events carry ids + values with TXT
    hashed (Q-DNS-6).
-7. FR-002 tenant mismatch = 404 is kept; permission denials stay 403 (REQ-UI-002) — compatible.
+7. FR-002 tenant mismatch = 404 is kept; permission denials stay 403 (REQ-UI-002) — compatible. 0.2.1: a per-object
+   deny on an object the person may not view answers 404 like a missing one (deviation E15).
 
 ## 24. 0.1.0 build deviations
 
@@ -839,6 +840,6 @@ D16, D17 and the 0.2.0 parts of D3, D7 and D9 of section 24 are closed by this s
 | E12 | 16 | FormKit forms, dialogs loaded on demand, e2e per profile | Symfony forms rendered through the host's / UiKit's form theme (FormKit not required); no dialogs (no write dialogs); profiles covered by kernel functional tests (`UiPagesTest`), the demo e2e covers the pages | Fewer required packages for an optional UI; the dialogs arrive with the 0.3.0 writes |
 | E13 | 16 | `#[AsWriteUnit]` on relabel / remove actions | No `#[AsWriteUnit]` in the pages | The services own their units and refuse to run inside a host transaction (D8) |
 | E14 | 16 | Zone detail as a show page | A list page of the zone's records with the zone facts above them | Records need the list's filters and paging |
-| E15 | 8 | Reader methods need `View` | Lists filtered per object (ZFY-F1): connection denies in the zone query, zone and record denies on the page's rows (they still count in `total`) | Exact per-row checks without one check per stored row; a page holds at most 200 rows |
-| E16 | 10 | Remove = mark + chunked delete + row in the call | The call only marks `removing`; the chunked purge runs off the request (Messenger `PurgeDnsConnection`, else `connection:purge` / Scheduler bridge), keyset-paged, refresh state first (ZFY-F4, ZFY-F9) | A large snapshot must never be deleted inside a web request (worker memory, timeouts) |
+| E15 | 8 | Reader methods need `View` | Lists filtered per object (ZFY-F1): connection denies in the zone query, zone and record denies on the page's rows (unfiltered, they still count in `total`). 0.2.1 (ZGB-L5, ZGE-M1): with a narrowing filter (search, status, expiry, record type) a person's matches are checked and read only as far as the requested page needs (2000 at most, `SEARCH_SCAN`); `total` counts permitted rows only, exactly when every match was read, else as a lower bound (`exactTotal: false`, `hasMore()`), and `truncated` marks a list cut at the cap (the pages say "refine the search"); the live lists filter zones and records per row too (ZGB-L4); deviation from REQ-UI-002 (refusals 403): a per-object deny on an object the person may not view (`View` refused on it) is "not found", 404, everywhere, while a refusal on a visible object stays 403, and a filter on a hidden connection lists nothing (ZGB-I2, ZGE-L2, ZGH-L3); `total` is exact only when the read ended without filling the page plus one row, else a lower bound made only of the request and the returned page (offset + rows shown + 1 when another permitted row was found), never a count of the rows read (ZGH-L1, ZGH-L2) | Exact per-row checks without one check per stored row; a page holds at most 200 rows; a total must never reveal whether, or how many, hidden rows match; bounded work per request; a hidden object must not be told apart from a missing one |
+| E16 | 10 | Remove = mark + chunked delete + row in the call | The call only marks `removing` and blanks the sealed token in the same unit (0.2.1, ZGB-L3); the chunked purge runs off the request (Messenger `PurgeDnsConnection`, else `connection:purge` / Scheduler bridge; a cron is required without a Messenger purge), keyset-paged, refresh state first (ZFY-F4, ZFY-F9); a failed hand-off is logged, never a failed removal (ZGB-L1); every refresh unit locks the connection row and requires it active, so a refresh racing the purge leaves no row behind (ZGB-L2) | A large snapshot must never be deleted inside a web request (worker memory, timeouts); a token must not outlive its removal |
 

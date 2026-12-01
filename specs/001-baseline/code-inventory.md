@@ -238,6 +238,7 @@ translation catalogues; `src/Testing` ships with the package and counts as produ
 | `src/Resources/translations/NowoDnsKitBundle.nl.yaml` | Events, audit, storage, console, translations | FR-I18N-001 |
 | `src/Resources/translations/NowoDnsKitBundle.pt.yaml` | Events, audit, storage, console, translations | FR-I18N-001 |
 | `src/Resources/views/_notice.html.twig` | Pages and access events | FR-UI-001 |
+| `src/Resources/views/_truncated.html.twig` | Pages and access events | FR-UI-001 |
 | `src/Resources/views/connection_form.html.twig` | Pages and access events | FR-UI-001 |
 | `src/Resources/views/connections.html.twig` | Pages and access events | FR-UI-001 |
 | `src/Resources/views/zone.html.twig` | Pages and access events | FR-UI-001 |

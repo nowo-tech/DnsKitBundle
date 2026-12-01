@@ -7,7 +7,8 @@ namespace Nowo\DnsKitBundle\Application;
 use RuntimeException;
 
 /**
- * A refresh run found its lease taken over by another run (it had expired): the run stops writing at once.
+ * A refresh run found its lease taken over by another run (it had expired), or its connection no longer active
+ * (`$connectionGone`, removed during the run): the run stops writing at once.
  *
  * @internal
  */
@@ -16,8 +17,8 @@ final class RefreshLeaseLost extends RuntimeException
     /**
      * A static message.
      */
-    public function __construct()
+    public function __construct(public readonly bool $connectionGone = false)
     {
-        parent::__construct('The refresh lease was taken over by another run.');
+        parent::__construct($connectionGone ? 'The connection of the refresh is no longer active.' : 'The refresh lease was taken over by another run.');
     }
 }

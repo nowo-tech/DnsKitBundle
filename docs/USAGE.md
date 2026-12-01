@@ -249,7 +249,7 @@ $records->delete($context, $connectionId, $zone->providerZoneId, $recordId, $rec
 | `nowo_dns_kit_zone` | a zone's facts and records (search, type); *Open in Cloudflare* | View |
 
 No signed-in user ⇒ your firewall's login or 401; a gated tenant ⇒ 403 "not included in your plan"; a refused
-permission ⇒ 403; an unknown or foreign id ⇒ 404; every POST carries its CSRF token. The pages use UiKit's layout
+permission ⇒ 403; an unknown or foreign id, or a connection / zone / record the person may not view ⇒ 404; every POST carries its CSRF token. The pages use UiKit's layout
 (`ui.layout` to choose another one) and the `NowoDnsKitBundle` translations (10 locales).
 
 ### Access-check events
@@ -279,8 +279,24 @@ the permission, tenant, actor, subject and the decision so far (`defaultGranted`
 **Lists are filtered per object** with the same chain (`View`): `DnsConnectionServiceInterface::list()` and the
 reader leave out connections, zones and records the person may not view. Connection denies are applied in the zone
 query (exact totals); zone and record denies are checked on the rows of the returned page (at most 200 checks per
-page), so such hidden rows still count in `SnapshotPage::$total` and a page may hold fewer rows than its size. A
-connection being removed is not listed at all.
+page), so on an unfiltered list such hidden rows still count in `SnapshotPage::$total` and a page may hold fewer rows
+than its size. With a narrowing filter (search, status, expiry, record type) the reader checks the matches first and
+reads them only as far as the requested page needs (0.2.1): `SnapshotPage::$total` then counts only rows the person
+may view, so a total never tells whether a hidden row contains a text. The total is exact only when the read ended
+without filling the page plus one row; otherwise `SnapshotPage::$exactTotal` is false and `total` is a lower bound
+made only of the request and the returned page (offset + rows shown, + 1 when another permitted row was found)
+that only tells whether a next page exists (`hasMore()`), and the pages show previous / next without "of N". Paging works up to `DnsSnapshotReader::SEARCH_SCAN` (2000) matches; past that
+`SnapshotPage::$truncated` is true and the pages show "More than 2000 matches… refine the search or the filters".
+A connection filter on a hidden connection lists nothing, like one on an unknown connection. A filtered page costs
+at most 10 queries and 2000 access checks: hosts may want to rate-limit the filtered list pages.
+
+**Hidden objects are "not found"** (0.2.1): when the person holds the permission but a listener or checker refuses
+it on a connection, zone or record they may not even view (`View` on that object refused too), every service and page
+answers `DNS_002` / 404, like an unknown id (the reader's `zone()` / `records()`, the live lists, the zone and record
+writes, refresh requests). A refusal on an object the person can view (a listener that blocks only writes) stays
+`DNS_003` / 403, as do the tenant gate (`plan`) and a refused permission as such. The live lists (`DnsZoneServiceInterface::listLive()`,
+`DnsRecordServiceInterface::listLive()`) leave out denied zones and records too; their `Page::$total` is the
+provider's own count. A connection being removed is not listed at all.
 
 ## Console reference
 
@@ -289,7 +305,7 @@ connection being removed is not listed at all.
 | `nowo:dns-kit:connection:add <label> [--provider] [--tenant] [--actor]` | checks and stores a token read from a hidden prompt or the first line of STDIN | 0 / 1 with the code |
 | `nowo:dns-kit:connection:list [--tenant]` | id, label, provider, `****last4`, statuses, version | 0 / 1 |
 | `nowo:dns-kit:connection:check <id> [--tenant]` | re-checks a stored token, prints the scopes | 0 / 1 |
-| `nowo:dns-kit:connection:remove <id> --expected-version=N [--tenant]` | removes a connection | 0 / 1 |
+| `nowo:dns-kit:connection:remove <id> --expected-version=N [--tenant]` | removes a connection (with the snapshot on, purges it at once; a lock conflict on that purge still exits 0 with "purge pending": run `connection:purge`) | 0 / 1 |
 | `nowo:dns-kit:zones:list <connection> [--cursor] [--tenant]` | one page of zones, live | 0 / 1 |
 | `nowo:dns-kit:secrets:rotate [--batch=100]` | re-seals tokens under the current key | 0 / 1 when some were not re-sealed |
 | `nowo:dns-kit:schema-check` | tables and columns in place (the snapshot tables too when enabled) | 0 / 1 |

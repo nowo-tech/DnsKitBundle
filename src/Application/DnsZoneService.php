@@ -70,8 +70,16 @@ final readonly class DnsZoneService implements DnsZoneServiceInterface
         $this->guard->authorize($context, DnsPermission::View, new DnsSubjectRef($connection));
         $record = $this->access->loadActive($context, $connection);
         $this->writes->assertNoTransaction();
+        $page  = $this->providers->get($record->provider)->listZones($this->access->open($record), $cursor);
+        $zones = [];
+        foreach ($page->items as $zone) {
+            // Zone-level denies apply to the live list too (ZGB-L4), like the snapshot reader's.
+            if ($this->guard->permits($context, DnsPermission::View, new DnsSubjectRef($connection, $zone->id))) {
+                $zones[] = $zone;
+            }
+        }
 
-        return $this->providers->get($record->provider)->listZones($this->access->open($record), $cursor);
+        return new Page($zones, $page->nextCursor, $page->total);
     }
 
     /**

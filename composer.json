@@ -66,6 +66,9 @@
         "twig/extra-bundle": "^3.12",
         "twig/string-extra": "^3.12"
     },
+    "conflict": {
+        "nowo-tech/ui-kit-bundle": "<2.77"
+    },
     "require-dev": {
         "deptrac/deptrac": "^4.7.2",
         "dragonmantank/cron-expression": "^3.4",
@@ -75,7 +78,7 @@
         "nowo-tech/doctrine-encrypt-bundle": "^2.15",
         "nowo-tech/instance-settings-bundle": "^1.25",
         "nowo-tech/phpstan-frankenphp": "^1.4",
-        "nowo-tech/ui-kit-bundle": "^2.74",
+        "nowo-tech/ui-kit-bundle": "^2.77",
         "phpstan/extension-installer": "^1.4",
         "phpstan/phpstan": "^2.3",
         "phpstan/phpstan-phpunit": "^2.0",

@@ -396,10 +396,10 @@ final class ServiceDefinitions
         $container->setDefinition(DbalDataEraser::class, new Definition(DbalDataEraser::class, [new Reference(self::P . 'connection'), new Reference(TableNames::class), $snapshot]));
         $container->setAlias(DnsDataEraserInterface::class, DbalDataEraser::class);
         $container->setDefinition(DnsSnapshotMaintenance::class, new Definition(DnsSnapshotMaintenance::class, [new Reference(DnsDataEraserInterface::class), $runner, $settings, $clock, $snapshotStore]));
-        $container->setDefinition(DnsConnectionService::class, new Definition(DnsConnectionService::class, [
+        $container->setDefinition(DnsConnectionService::class, (new Definition(DnsConnectionService::class, [
             $guard, $registry, $store, $access, new Reference(DnsSecretBoxInterface::class), $runner, $writes, $settings, new Reference(DnsIdGeneratorInterface::class), $clock,
-            $snapshot ? new Reference(DnsDataEraserInterface::class) : null, $snapshot ? new Reference(DnsConnectionPurgeQueueInterface::class) : null,
-        ]));
+            $snapshot ? new Reference(DnsDataEraserInterface::class) : null, $snapshot ? new Reference(DnsConnectionPurgeQueueInterface::class) : null, $logger,
+        ]))->addTag('monolog.logger', ['channel' => 'dns_kit']));
         $container->setAlias(DnsConnectionServiceInterface::class, DnsConnectionService::class)->setPublic(true);
         $container->setDefinition(DnsZoneService::class, new Definition(DnsZoneService::class, [$guard, $registry, $access, $writes, $settings, $clock, $snapshotStore, $refresher]));
         $container->setAlias(DnsZoneServiceInterface::class, DnsZoneService::class)->setPublic(true);
@@ -484,8 +484,8 @@ final class ServiceDefinitions
             Requirement::check($messenger && class_exists(RecurringMessage::class), 'nowo_dns_kit.refresh.scheduler.enabled needs symfony/scheduler and symfony/messenger (composer require symfony/scheduler symfony/messenger).');
             Requirement::check(class_exists('Cron\\CronExpression'), 'nowo_dns_kit.refresh.scheduler.enabled needs dragonmantank/cron-expression for the cron expression (composer require dragonmantank/cron-expression).');
             $container->setDefinition(DnsKitScheduleProvider::class, (new Definition(DnsKitScheduleProvider::class, [$scheduler['cron']]))->addTag('scheduler.schedule_provider', ['name' => DnsKitScheduleProvider::NAME]));
-            $container->setDefinition(RefreshAllDnsConnectionsHandler::class, (new Definition(RefreshAllDnsConnectionsHandler::class, [new Reference(DnsSnapshotRefresher::class), new Reference(DnsSnapshotMaintenance::class)]))
-                ->addTag('messenger.message_handler', ['handles' => RefreshAllDnsConnections::class]));
+            $container->setDefinition(RefreshAllDnsConnectionsHandler::class, (new Definition(RefreshAllDnsConnectionsHandler::class, [new Reference(DnsSnapshotRefresher::class), new Reference(DnsSnapshotMaintenance::class), $logger]))
+                ->addTag('messenger.message_handler', ['handles' => RefreshAllDnsConnections::class])->addTag('monolog.logger', ['channel' => 'dns_kit']));
         }
     }
 
@@ -504,7 +504,7 @@ final class ServiceDefinitions
             return;
         }
         Requirement::check(class_exists(Environment::class) && interface_exists(FormFactoryInterface::class) && interface_exists(CsrfTokenManagerInterface::class), 'nowo_dns_kit.ui.enabled needs symfony/twig-bundle, symfony/form and symfony/security-csrf.');
-        Requirement::check(class_exists(ListPage::class), 'nowo_dns_kit.ui.enabled needs nowo-tech/ui-kit-bundle ^2.74 (composer require nowo-tech/ui-kit-bundle).');
+        Requirement::check(class_exists(ListPage::class), 'nowo_dns_kit.ui.enabled needs nowo-tech/ui-kit-bundle ^2.77 (composer require nowo-tech/ui-kit-bundle).');
         $container->setDefinition(DnsKitPages::class, new Definition(DnsKitPages::class, [new Reference('router'), $ui['layout']]));
         $container->setDefinition(DnsKitController::class, (new Definition(DnsKitController::class, [
             new Reference(DnsConnectionServiceInterface::class),
