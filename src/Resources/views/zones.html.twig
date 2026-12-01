@@ -1,12 +1,18 @@
 {#
   DNS zones of the tenant from the snapshot (contract section 16; no provider call): UiKit list scaffold. Variables:
   page (View\ListPage from DnsKitPages::zones(): rows = ZoneSnapshotView; filters search / connection / status /
-  expiring in 30 days / deleted; pagination), connections (id => label), now.
+  expiring in 30 days / deleted; pagination), connections (id => label), now, truncated / scan_max (a filtered list
+  cut at the reader's scan cap).
   Flags: not active, paused, SSL off or flexible, registrar expiry within 30 days, deleted (tombstone); an unknown
   enrichment shows "unknown (permission missing)" (Q-DNS-8).
 #}
 {% extends '@NowoUiKit/page/list.html.twig' %}
 {% trans_default_domain 'NowoDnsKitBundle' %}
+
+{% block nowo_ui_list_filters %}
+    {{ include('@NowoDnsKit/_truncated.html.twig', {truncated: truncated|default(false), scan_max: scan_max|default(0), bundle: page.bundle}) }}
+    {{ parent() }}
+{% endblock %}
 
 {% block nowo_ui_list_row %}
     {% set _b = page.bundle %}

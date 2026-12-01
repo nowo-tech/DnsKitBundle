@@ -24,10 +24,14 @@ Target 0.2.1 (delta audit ZGB of 0.2.0).
 - The live lists (`DnsZoneServiceInterface::listLive()`, `DnsRecordServiceInterface::listLive()`) leave out zones and
   records the person may not view, like the snapshot reader (ZGB-L4).
 - A narrowed snapshot list (search, status, expiry, record type) counts only the rows the person may view in
-  `total` (the first 1000 matches are checked), so a total is no longer an oracle on the content of hidden records
-  (ZGB-L5).
-- The scheduled tick sends its refresh requests before it finishes pending removals, and a purge conflict there is
-  logged instead of failing the tick (ZGB-L6).
+  `total`, so a total is no longer an oracle on the content of hidden records (ZGB-L5). It is read only as far as the
+  requested page needs (2000 matches at most): `SnapshotPage` gains `exactTotal`, `truncated` and `hasMore()`, the
+  total past the read rows is a lower bound (no count of hidden rows), paging works up to the cap, and the pages say
+  "More than 2000 matches… refine the search" past it (ZGE-M1, ZGE-L1).
+- The scheduled tick sends its refresh requests before it finishes pending removals; a failed request or a purge
+  conflict there is logged and never stops the other step (ZGB-L6, ZGE-L3).
+- A run whose connection is found invalid mid-way is recorded as failed (`DNS_004`, lease freed) instead of being
+  skipped silently (ZGE-I1).
 - The pending-removal loop pages over the raw rows: a malformed row no longer ends it early (ZGB-I1).
 - `nowo:dns-kit:connection:remove` exits 0 with "removed; purge pending" when only the purge after the committed
   removal meets a lock conflict (ZGB-I3).
@@ -36,12 +40,15 @@ Target 0.2.1 (delta audit ZGB of 0.2.0).
 
 - Removing a connection with the snapshot on blanks its sealed token in the same unit as the `removing` mark; the
   rotation command skips connections being removed (ZGB-L3).
-- A zone the person may not view (or whose connection they may not view) is "not found" (`DNS_002`, page 404) instead
-  of "forbidden" (403), like a hidden connection (ZGB-I2).
+- An object-level deny (the permission is held but refused on one connection, zone or record) is "not found"
+  (`DNS_002`, page 404) instead of "forbidden" (403) in every service and page; a zone list filtered on a hidden
+  connection is empty, like one filtered on an unknown connection (ZGB-I2, ZGE-L2).
+- The key id `removed` is reserved and refused by both secret boxes (ZGE-I3).
 - Docs: a cron for `nowo:dns-kit:connection:purge` is required whenever the purge is not sent through Messenger
   (`refresh.queue: none`, or `auto` with no message bus) (ZGB-L3); a write's follow-up refresh request is skipped for
   every connection that is not active (removing **or invalid**), which the 0.2.0 entry below described as removing
-  only (ZGB-I5); access-check subjects carry provider zone and record ids (ZGB-I4).
+  only (ZGB-I5); access-check subjects carry provider zone and record ids (ZGB-I4); run `connection:purge` once after
+  updating, as connections already `removing` keep their real sealed token until purged (ZGE-I2).
 
 ## [0.2.0] - 2026-12-01
 

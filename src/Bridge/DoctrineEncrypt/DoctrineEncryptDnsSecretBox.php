@@ -80,14 +80,14 @@ final readonly class DoctrineEncryptDnsSecretBox implements DnsSecretBoxInterfac
      * @param array<string, string|null> $previous key id => DoctrineEncrypt profile (null: the default one) of values
      *                                             sealed before a rotation, which still open
      *
-     * @throws LogicException a key id that is not 1-16 characters of a-z, 0-9, "_" or "-", or `$keyId` listed in
-     *                        `$previous`
+     * @throws LogicException a key id that is not 1-16 characters of a-z, 0-9, "_" or "-", the reserved `removed`, or
+     *                        `$keyId` listed in `$previous`
      */
     public function __construct(private EncryptorRegistryInterface $registry, private ?string $profile = null, private bool $allowCustom = false, private string $keyId = self::KEY_ID, private array $previous = [])
     {
         foreach ([$keyId, ...array_keys($previous)] as $id) {
-            if (preg_match(SealedSecret::KEY_ID_PATTERN, (string) $id) !== 1) {
-                throw new LogicException('nowo_dns_kit: a DoctrineEncrypt secret box key id is 1-16 characters of a-z, 0-9, "_" or "-".');
+            if (preg_match(SealedSecret::KEY_ID_PATTERN, (string) $id) !== 1 || (string) $id === SealedSecret::REMOVED) {
+                throw new LogicException('nowo_dns_kit: a DoctrineEncrypt secret box key id is 1-16 characters of a-z, 0-9, "_" or "-" ("removed" is reserved).');
             }
         }
         if (array_key_exists($keyId, $previous)) {

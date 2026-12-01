@@ -302,7 +302,7 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
             }
         } catch (RefreshLeaseLost $lost) {
             if ($lost->connectionGone) {
-                // Removed (or no longer active) during the run: nothing more is written and nothing is sent again.
+                // Removed during the run: nothing more is written and nothing is sent again.
                 $this->logger?->info('DNS kit refresh stopped: the connection is no longer active.', ['connection' => $id->value]);
 
                 return RefreshReport::skipped($id, RefreshReport::SKIP_CONNECTION);
@@ -442,9 +442,14 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
     {
         // @igor-ignore - the runner calls the closure once per attempt and keeps nothing.
         return $this->runner->write(function () use ($run, $work): mixed {
-            if (!$this->activeLocked($run->tenant, $run->connection)) {
-                // The connection row is locked first (the order of every write's bookkeeping): a removal commits
-                // before this unit or waits for it, so the purge never runs beside it (ZGB-L2).
+            // The connection row is locked first (the order of every write's bookkeeping): a removal commits before
+            // this unit or waits for it, so the purge never runs beside it (ZGB-L2).
+            $status = $this->connections->lock($run->tenant, $run->connection);
+            if ($status === ConnectionStatus::Invalid) {
+                // Its token was found invalid meanwhile: the run fails (recorded with its code), the lease is freed (ZGE-I1).
+                throw new DnsAuthenticationException();
+            }
+            if ($status !== ConnectionStatus::Active) {
                 throw new RefreshLeaseLost(true);
             }
             if (!$this->snapshot->holdsLease($run->tenant, $run->connection, $run->holder)) {

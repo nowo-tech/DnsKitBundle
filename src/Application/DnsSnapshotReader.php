@@ -38,13 +38,14 @@ use function intdiv;
  * listener denies is never shown. Unfiltered, such rows still count in `total` (a page may hold fewer rows than its
  * size); with a narrowing filter (search, status, expiry, record type) the matches are checked first and `total`
  * counts only the permitted ones, so a total is never an oracle on the content of a hidden row (ZGB-L5). Such a filter
- * looks at the first {@see self::SEARCH_SCAN} matches at most. A zone the person may not view is not found, like a
+ * reads the matches only as far as the requested page needs, {@see self::SEARCH_SCAN} at most: past that the page
+ * says `truncated` (refine the filter) and its total is a lower bound, never a count (ZGE-M1, ZGE-L1). A zone the person may not view is not found, like a
  * hidden connection (ZGB-I2). Stateless.
  */
 final readonly class DnsSnapshotReader implements DnsSnapshotReaderInterface
 {
-    /** Matching rows a narrowing filter checks at most (bounded per-row checks). */
-    public const SEARCH_SCAN = 1000;
+    /** Matching rows a narrowing filter reads at most per request (bounded per-row checks); pages past them are cut. */
+    public const SEARCH_SCAN = 2000;
 
     /**
      * Wires the collaborators.
@@ -62,8 +63,9 @@ final readonly class DnsSnapshotReader implements DnsSnapshotReaderInterface
      */
     public function zones(DnsCommandContext $context, ZoneFilter $filter = new ZoneFilter(), PageRequest $page = new PageRequest()): SnapshotPage
     {
-        $this->guard->authorize($context, DnsPermission::View, $filter->connection instanceof ConnectionId ? new DnsSubjectRef($filter->connection) : null);
-        // Connection-level denies are applied in the query (exact totals); zone-level denies on the rows.
+        $this->guard->authorize($context, DnsPermission::View);
+        // Connection-level denies are applied in the query (exact totals): a filter on a hidden connection lists
+        // nothing, like a filter on an unknown one (ZGE-L2); zone-level denies on the rows.
         $visible  = array_map(static fn (ConnectionRecord $record): ConnectionId => $record->id, $this->visibleConnections($context));
         $filter   = $filter->onlyConnections($visible);
         $now      = $this->clock->now();
@@ -123,8 +125,11 @@ final readonly class DnsSnapshotReader implements DnsSnapshotReaderInterface
 
     /**
      * One page of rows the context may view. Unfiltered: the store's page, its denied rows left out, the store's
-     * total. With a narrowing filter (`$exact`): up to {@see self::SEARCH_SCAN} matches are read in pages and checked,
-     * and the page and `total` are taken from the permitted ones only (ZGB-L5).
+     * total. With a narrowing filter (`$exact`): the matches are read in pages of {@see PageRequest::MAX_PER_PAGE} and
+     * checked until the requested page plus one more permitted row is found, every match was read, or
+     * {@see self::SEARCH_SCAN} matches were read (ZGE-M1). The total is exact only when every match was read;
+     * otherwise it is a lower bound telling only whether a next page exists (no count of hidden rows, ZGE-L1), and
+     * `truncated` marks a list cut at the cap.
      *
      * @template T of ZoneSnapshotView|RecordSnapshotView
      *
@@ -140,6 +145,7 @@ final readonly class DnsSnapshotReader implements DnsSnapshotReaderInterface
 
             return new SnapshotPage(array_values(array_filter($found->items, $permits)), $found->total, $page);
         }
+        $need      = $page->offset() + $page->perPage + 1;
         $permitted = [];
         $scanned   = 0;
         do {
@@ -150,9 +156,15 @@ final readonly class DnsSnapshotReader implements DnsSnapshotReaderInterface
                 }
             }
             $scanned += PageRequest::MAX_PER_PAGE;
-        } while ($scanned < $found->total && $scanned < self::SEARCH_SCAN);
+            $complete = $scanned >= $found->total;
+        } while (!$complete && count($permitted) < $need && $scanned < self::SEARCH_SCAN);
+        $items = array_slice($permitted, $page->offset(), $page->perPage);
+        if ($complete) {
+            return new SnapshotPage($items, count($permitted), $page);
+        }
+        $more = count($permitted) >= $need;
 
-        return new SnapshotPage(array_slice($permitted, $page->offset(), $page->perPage), count($permitted), $page);
+        return new SnapshotPage($items, $page->offset() + count($items) + ($more ? 1 : 0), $page, false, !$more);
     }
 
     /**

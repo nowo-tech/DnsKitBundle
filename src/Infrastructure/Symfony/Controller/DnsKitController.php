@@ -6,6 +6,7 @@ namespace Nowo\DnsKitBundle\Infrastructure\Symfony\Controller;
 
 use Nowo\DnsKitBundle\Application\DnsConnectionServiceInterface;
 use Nowo\DnsKitBundle\Application\DnsKitGuard;
+use Nowo\DnsKitBundle\Application\DnsSnapshotReader;
 use Nowo\DnsKitBundle\Application\DnsSnapshotReaderInterface;
 use Nowo\DnsKitBundle\Application\DnsSnapshotRefresherInterface;
 use Nowo\DnsKitBundle\Domain\Dto\ConnectionView;
@@ -256,6 +257,8 @@ final readonly class DnsKitController
                 'page'        => $this->pages->zones($zones, $form->createView(), $labels, $query),
                 'connections' => $labels,
                 'now'         => $this->clock->now(),
+                'truncated'   => $zones->truncated,
+                'scan_max'    => DnsSnapshotReader::SEARCH_SCAN,
             ]);
         });
     }
@@ -278,9 +281,11 @@ final readonly class DnsKitController
             $query   = array_filter(['q' => $filter->search, 'type' => $type !== null ? $type->value : ''], static fn (string $v): bool => $v !== '');
 
             return $this->render('@NowoDnsKit/zone.html.twig', [
-                'page' => $this->pages->zone($zone, $records, $form->createView(), $query),
-                'zone' => $zone,
-                'now'  => $this->clock->now(),
+                'page'      => $this->pages->zone($zone, $records, $form->createView(), $query),
+                'zone'      => $zone,
+                'now'       => $this->clock->now(),
+                'truncated' => $records->truncated,
+                'scan_max'  => DnsSnapshotReader::SEARCH_SCAN,
             ]);
         });
     }
@@ -446,7 +451,7 @@ final readonly class DnsKitController
             $this->guard->authorize($context, $permission, $subject);
 
             return true;
-        } catch (DnsAccessDeniedException) {
+        } catch (DnsAccessDeniedException|DnsNotFoundException) {
             return false;
         }
     }

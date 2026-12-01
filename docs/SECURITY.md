@@ -49,7 +49,7 @@ permissions, plan gate, audit store and pages.
 | T9 | Slow or rate-limited provider ties up web workers | Denial of service | Idle timeout and total duration per call, no wait in a web request (429 answered at once with `Retry-After`), retries only in the console / Messenger, kill switch `outbound.enabled` | `CloudflareClientTest::aWebRequestNeverWaits` |
 | T10 | A key loss or rotation mistake | Every token unusable / misread as invalid | Old keys keep opening, `secrets:rotate`, a missing key id is `DNS_014` (connection kept), not `DNS_013` | `SecretBoxesTest`, `RotationAndRacesTest` |
 | T11 | Data leaks between requests in worker mode | Tenant or token crossing requests | Services hold configuration only; the token lives in a local variable for one call | `WorkerModeTest`, Igor, PHPStan FrankenPHP rules |
-| T12 | A page lets a person act beyond their permission (0.2.0) | Unauthorised connection changes or DNS disclosure | Deny by default; ManageConnections for every connection action, View for lists and Refresh; the services check again; the access-check chain (connection → zone → record, a deny at any level wins) runs for every check; lists are filtered per object, the live lists included (0.2.1); a narrowed snapshot list counts only permitted rows (no total oracle on hidden content, 0.2.1); a hidden zone is not found (404) | `UiPagesTest::listenerDeniesHideRowsAndBlockWrites`, `SnapshotUnitTest::accessCheckEventsLetListenersGrantOrDenyAndDenyWins`, `ZgbFoldInTest` |
+| T12 | A page lets a person act beyond their permission (0.2.0) | Unauthorised connection changes or DNS disclosure | Deny by default; ManageConnections for every connection action, View for lists and Refresh; the services check again; the access-check chain (connection → zone → record, a deny at any level wins) runs for every check; lists are filtered per object, the live lists included (0.2.1); a narrowed snapshot list counts only permitted rows and, when not read to its end, gives a lower bound only (no count oracle on hidden content, 0.2.1); object-level denies are not found (404) | `UiPagesTest::listenerDeniesHideRowsAndBlockWrites`, `SnapshotUnitTest::accessCheckEventsLetListenersGrantOrDenyAndDenyWins`, `ZgbFoldInTest`, `ZgeFoldInTest` |
 | T13 | Cross-site request forgery on the pages (0.2.0) | Removal, token replacement, refresh floods | Every POST is a Symfony form with its CSRF token (per action and connection); a refused token answers 422 | `UiPagesTest` (forged removal) |
 | T14 | A token shown or kept by a page (0.2.0) | Token disclosure | Password field always empty, never echoed after an error or a *Test connection*, `autocomplete="off"`; only `last4` displayed | `UiPagesTest` (page scan for the token) |
 | T15 | A refresh flood or overlapping runs (0.2.0) | Rate-limit exhaustion, inconsistent snapshot | The web action only requests (debounced, 202); one lease per connection; runs paced; caps on zones and records | `SnapshotRefreshTest`, `SnapshotRacesTest` |
@@ -76,7 +76,9 @@ database transaction is refused (REQ-RUNTIME-003 rule 9).
 
 The guard runs first in every service method: the tenant gate (system runs included), then the access checker (deny
 by default; the default role checker also requires the context's actor to be the signed-in user). A foreign or
-unknown id, and a zone or connection the person may not view, answers `DNS_002` (404), never 403. Two tenants may connect the same Cloudflare account (Q-DNS-14): the
+unknown id, and a connection, zone or record the person may not view (the permission is held but refused on that
+object), answers `DNS_002` (404) in every service and page, never 403; only the tenant gate and a refused permission
+as such answer 403 (0.2.1). Two tenants may connect the same Cloudflare account (Q-DNS-14): the
 token is the boundary at the provider.
 
 ### Writes
@@ -89,6 +91,7 @@ Provider calls run outside any transaction; the kit's short units only touch its
 
 - Sodium box: XChaCha20-Poly1305 IETF, random 24-byte nonce per seal, AAD `nowo-dns-kit|v1|dns.token|<tenant>|<connection>`,
   envelope `v1.<key id>.<base64url(nonce ‖ ciphertext)>`, plaintext copies wiped with `sodium_memzero()`.
+- Key id `removed` is reserved (it marks the blanked token of a removed connection) and refused in the configuration.
 - Keys: `secrets.keys` (key id => base64 of 32 random bytes) and `secrets.current_key_id`, **from the environment
   only** (REQ-RUNTIME-004 rule 6); never in a database, never in a settings screen.
 - DoctrineEncrypt bridge: only the authenticated Halite and Defuse encryptors (MysqlAes refused), the same AAD bound
@@ -124,6 +127,11 @@ npm packages. The HTTP stack is Symfony HttpClient; the guard is `nowo-tech/outb
   ignores the tenant; a multi-tenant host must alias a membership-aware checker before enabling the pages.
 - **An unfiltered snapshot list counts hidden rows** in its total (contract E15): a person learns how many zones or
   records exist that they may not view, never their content (a narrowing filter counts permitted rows only).
+- **A narrowed list's response time and its `truncated` flag depend on hidden matches**: the reader reads matches in
+  batches of 200 until the requested page plus one permitted row is found (2000 at most), so many hidden matches make
+  the request read more batches, and a page whose permitted rows run out before the cap within a window full of
+  hidden matches can say `truncated`. This reveals only that many hidden rows match, coarsely (per batch of 200),
+  never a count or their content.
 - **A removed connection's snapshot waits for the purge**: its token is blanked at removal, but its zone and record
   rows stay (hidden) until the Messenger purge or `nowo:dns-kit:connection:purge` runs; without a Messenger purge
   (`refresh.queue: none`, or `auto` with no bus) a cron for `connection:purge` is required.

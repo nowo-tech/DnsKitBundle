@@ -249,7 +249,7 @@ $records->delete($context, $connectionId, $zone->providerZoneId, $recordId, $rec
 | `nowo_dns_kit_zone` | a zone's facts and records (search, type); *Open in Cloudflare* | View |
 
 No signed-in user ⇒ your firewall's login or 401; a gated tenant ⇒ 403 "not included in your plan"; a refused
-permission ⇒ 403; an unknown or foreign id ⇒ 404; every POST carries its CSRF token. The pages use UiKit's layout
+permission ⇒ 403; an unknown or foreign id, or a connection / zone / record the person may not view ⇒ 404; every POST carries its CSRF token. The pages use UiKit's layout
 (`ui.layout` to choose another one) and the `NowoDnsKitBundle` translations (10 locales).
 
 ### Access-check events
@@ -280,10 +280,18 @@ the permission, tenant, actor, subject and the decision so far (`defaultGranted`
 reader leave out connections, zones and records the person may not view. Connection denies are applied in the zone
 query (exact totals); zone and record denies are checked on the rows of the returned page (at most 200 checks per
 page), so on an unfiltered list such hidden rows still count in `SnapshotPage::$total` and a page may hold fewer rows
-than its size. With a narrowing filter (search, status, expiry, record type) the reader checks the matches first (the
-first 1000 at most, `DnsSnapshotReader::SEARCH_SCAN`) and `total` counts only the rows the person may view, so a total
-never tells whether a hidden row contains a text (0.2.1). A zone the person may not view is "not found" (`DNS_002`,
-404), like a hidden connection. The live lists (`DnsZoneServiceInterface::listLive()`,
+than its size. With a narrowing filter (search, status, expiry, record type) the reader checks the matches first and
+reads them only as far as the requested page needs (0.2.1): `SnapshotPage::$total` then counts only rows the person
+may view, so a total never tells whether a hidden row contains a text. When not every match was read,
+`SnapshotPage::$exactTotal` is false and `total` is a lower bound that only tells whether a next page exists
+(`hasMore()`); paging works up to `DnsSnapshotReader::SEARCH_SCAN` (2000) matches, and past that
+`SnapshotPage::$truncated` is true and the pages show "More than 2000 matches… refine the search or the filters".
+A connection filter on a hidden connection lists nothing, like one on an unknown connection.
+
+**Object-level denies are "not found"** (0.2.1): when the person holds the permission but a listener or checker
+refuses it on one connection, zone or record, every service and page answers `DNS_002` / 404, like an unknown id
+(the reader's `zone()` / `records()`, the live lists, the zone and record writes, refresh requests). Only the tenant
+gate (`plan`) and a refused permission as such answer `DNS_003` / 403. The live lists (`DnsZoneServiceInterface::listLive()`,
 `DnsRecordServiceInterface::listLive()`) leave out denied zones and records too; their `Page::$total` is the
 provider's own count. A connection being removed is not listed at all.
 

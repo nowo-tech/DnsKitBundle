@@ -23,3 +23,6 @@ All done in the 0.2.0 draft PR unless marked otherwise.
       require it active, sealed token blanked at removal, live lists filtered per row, exact totals of narrowed lists,
       scheduled tick refreshes before it purges, raw keyset paging of removals, hidden zone 404, console removal exit 0
       on a purge conflict); `ZgbFoldInTest`; CONTRACT E15 / E16, UPGRADING "To 0.2.1".
+- [x] T011 0.2.1: delta audit ZGE folded in (narrowed lists read as far as the page needs with a lower-bound total,
+      `truncated` notice past 2000 matches; object-level denies 404 everywhere; tick purges even when requests fail;
+      invalid connection mid-run recorded as failed; purge-once note; key id `removed` reserved); `ZgeFoldInTest`.

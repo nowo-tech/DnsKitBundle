@@ -21,8 +21,9 @@ use Nowo\DnsKitBundle\Domain\Value\ZoneSnapshotId;
  * Every method needs `View` (deny by default) and reads the context's tenant only; a foreign id is "not found"
  * (`DNS_002`), never "forbidden", and so is a zone the context may not view (0.2.1). Lists are filtered per object:
  * connections, zones and records the context may not view are left out; an unfiltered list still counts a hidden zone
- * or record in its total, a filtered one (search, status, expiry, record type) counts only what it shows. A DDD host
- * reads the snapshot through this port instead of the mapped entities.
+ * or record in its total, a filtered one (search, status, expiry, record type) counts only permitted rows, as a lower
+ * bound when it was not read to its end ({@see SnapshotPage::$exactTotal}, {@see SnapshotPage::$truncated}). A DDD
+ * host reads the snapshot through this port instead of the mapped entities.
  */
 interface DnsSnapshotReaderInterface
 {

@@ -13,7 +13,8 @@ use Throwable;
  * Handles {@see RefreshAllDnsConnections}: one refresh request per active connection (debounced like any other
  * request), so the runs spread over the Messenger workers instead of one long scheduled message, then finishes the
  * connection removals left pending (no Messenger purge). A purge that fails (lock conflict, backlog) is logged and
- * resumed at the next tick; it never holds back the tick's refreshes (ZGB-L6).
+ * resumed at the next tick; it never holds back the tick's refreshes (ZGB-L6), and a request that fails never holds back
+ * the purge (ZGE-L3).
  */
 final readonly class RefreshAllDnsConnectionsHandler
 {
@@ -31,7 +32,14 @@ final readonly class RefreshAllDnsConnectionsHandler
     {
         // The message carries nothing: it only marks the schedule's tick.
         unset($message);
-        $sent = $this->refresher->enqueueAll();
+        $sent = 0;
+
+        try {
+            $sent = $this->refresher->enqueueAll();
+        } catch (Throwable $e) {
+            // A refused request (lock conflict, transport down) never starves the purge below (ZGE-L3).
+            $this->logger?->warning('DNS kit could not send every scheduled refresh request; the next tick sends them.', ['exception_class' => $e::class]);
+        }
 
         try {
             $this->maintenance->purgeRemovingConnections();

@@ -7,6 +7,7 @@ namespace Nowo\DnsKitBundle\Application;
 use Nowo\DnsKitBundle\Domain\Dto\DnsCommandContext;
 use Nowo\DnsKitBundle\Domain\Enum\DnsPermission;
 use Nowo\DnsKitBundle\Domain\Exception\DnsAccessDeniedException;
+use Nowo\DnsKitBundle\Domain\Exception\DnsNotFoundException;
 use Nowo\DnsKitBundle\Domain\Port\DnsAccessCheckerInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsTenantGateInterface;
 use Nowo\DnsKitBundle\Domain\Value\DnsSubjectRef;
@@ -26,18 +27,26 @@ final readonly class DnsKitGuard
     }
 
     /**
-     * Throws unless the tenant is enabled and the context may use the permission.
+     * Throws unless the tenant is enabled and the context may use the permission on the subject. A refusal of one
+     * object (the permission itself is granted, the subject is not) answers like an unknown id: "not found" (0.2.1,
+     * audit ZGE-L2), so a hidden connection, zone or record is never told apart from a missing one.
      *
-     * @throws DnsAccessDeniedException `plan` (gate off) or `permission`
+     * @throws DnsAccessDeniedException `plan` (gate off) or `permission` (the permission itself refused)
+     * @throws DnsNotFoundException the permission is granted but not on this subject
      */
     public function authorize(DnsCommandContext $context, DnsPermission $permission, ?DnsSubjectRef $subject = null): void
     {
         if (!$this->gate->isEnabled($context->tenant)) {
             throw new DnsAccessDeniedException(DnsAccessDeniedException::PLAN);
         }
-        if (!$context->system && !$this->checker->isGranted($permission, $context->tenant, $context->actor, $subject)) {
-            throw new DnsAccessDeniedException(DnsAccessDeniedException::PERMISSION);
+        if ($context->system || $this->checker->isGranted($permission, $context->tenant, $context->actor, $subject)) {
+            return;
         }
+        if ($subject instanceof DnsSubjectRef && $this->checker->isGranted($permission, $context->tenant, $context->actor)) {
+            throw new DnsNotFoundException();
+        }
+
+        throw new DnsAccessDeniedException(DnsAccessDeniedException::PERMISSION);
     }
 
     /**

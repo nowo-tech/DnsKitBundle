@@ -8,7 +8,7 @@ use RuntimeException;
 
 /**
  * A refresh run found its lease taken over by another run (it had expired), or its connection no longer active
- * (`$connectionGone`, removed or invalid during the run): the run stops writing at once.
+ * (`$connectionGone`, removed during the run): the run stops writing at once.
  *
  * @internal
  */

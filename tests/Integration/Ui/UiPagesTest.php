@@ -6,6 +6,7 @@ namespace Nowo\DnsKitBundle\Tests\Integration\Ui;
 
 use Nowo\DnsKitBundle\Application\DnsConnectionServiceInterface;
 use Nowo\DnsKitBundle\Application\DnsRecordServiceInterface;
+use Nowo\DnsKitBundle\Application\DnsSnapshotReader;
 use Nowo\DnsKitBundle\Application\DnsSnapshotReaderInterface;
 use Nowo\DnsKitBundle\Application\DnsSnapshotRefresherInterface;
 use Nowo\DnsKitBundle\Application\DnsZoneServiceInterface;
@@ -13,7 +14,7 @@ use Nowo\DnsKitBundle\Domain\Dto\DnsCommandContext;
 use Nowo\DnsKitBundle\Domain\Dto\ZoneDeletion;
 use Nowo\DnsKitBundle\Domain\Dto\ZoneFilter;
 use Nowo\DnsKitBundle\Domain\Enum\DnsPermission;
-use Nowo\DnsKitBundle\Domain\Exception\DnsAccessDeniedException;
+use Nowo\DnsKitBundle\Domain\Exception\DnsNotFoundException;
 use Nowo\DnsKitBundle\Domain\Port\DnsTenantGateInterface;
 use Nowo\DnsKitBundle\Domain\Value\ActorRef;
 use Nowo\DnsKitBundle\Domain\Value\ConnectionId;
@@ -38,6 +39,7 @@ use Symfony\Component\Security\Core\User\InMemoryUser;
 
 use function array_key_last;
 use function rawurlencode;
+use function sprintf;
 use function str_contains;
 use function str_repeat;
 use function substr;
@@ -255,7 +257,7 @@ final class UiPagesTest extends KernelTestCase
         self::assertCount(1, $detail->filter('[data-testid="dns-record-row"]'));
         self::assertStringNotContainsString('hidden-value', (string) $this->client->getResponse()->getContent(), 'a denied record is not shown');
 
-        // A connection deny blocks every write below it (zone and record), and the zone pages of that connection.
+        // A connection deny blocks every write below it (zone and record) as "not found", and the zone pages of that connection.
         $records = $this->service(DnsRecordServiceInterface::class, DnsRecordServiceInterface::class);
         $person  = DnsCommandContext::forActor(new TenantRef('default'), new ActorRef('admin'));
         foreach ([
@@ -265,7 +267,8 @@ final class UiPagesTest extends KernelTestCase
             try {
                 $write();
                 self::fail('denied');
-            } catch (DnsAccessDeniedException) {
+            } catch (DnsNotFoundException) {
+                // An object-level deny answers like an unknown id (ZGE-L2).
             }
         }
         self::assertArrayHasKey($secret, $this->api->records($shop), 'nothing was deleted at the provider');
@@ -276,6 +279,34 @@ final class UiPagesTest extends KernelTestCase
         // A refused value is a 400 page, not a 500.
         $this->client->request('GET', '/dns/zones?q=' . rawurlencode("bad\xff"));
         self::assertSame(400, $this->client->getResponse()->getStatusCode());
+    }
+
+    #[Test]
+    public function aFilteredListCutAtTheScanCapSaysSo(): void
+    {
+        $token = Tokens::random();
+        $this->api->addToken($token, [Harness::ACC1]);
+        $zone = $this->api->addZone(Harness::ACC1, 'big.example');
+        for ($i = 0; $i <= DnsSnapshotReader::SEARCH_SCAN; ++$i) {
+            $this->api->addRecord($zone, ['type' => 'A', 'name' => sprintf('h%04d.big.example', $i), 'content' => '192.0.2.1']);
+        }
+        $system = DnsCommandContext::system(new TenantRef('default'));
+        $id     = $this->service(DnsConnectionServiceInterface::class, DnsConnectionServiceInterface::class)->add($system, new ConnectionLabel('Main'), new DnsApiToken($token))->id;
+        $this->service(DnsSnapshotRefresherInterface::class, DnsSnapshotRefresherInterface::class)->refreshNow($system, $id);
+
+        $this->client->loginUser(new InMemoryUser('admin', 'x', ['ROLE_SUPER']), 'main');
+        $href  = (string) $this->client->request('GET', '/dns/zones')->filter('[data-testid="dns-zone-row"] a')->attr('href');
+        $first = $this->client->request('GET', $href . '?type=A&per_page=100');
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
+        self::assertCount(0, $first->filter('[data-testid="dns-truncated"]'));
+        $last = $this->client->request('GET', $href . '?type=A&per_page=100&page=' . (DnsSnapshotReader::SEARCH_SCAN / 100));
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
+        self::assertCount(100, $last->filter('[data-testid="dns-record-row"]'), 'paging works up to the cap');
+        self::assertCount(1, $last->filter('[data-testid="dns-truncated"]'));
+        $this->client->request('GET', $href . '?type=A&per_page=100&page=' . (DnsSnapshotReader::SEARCH_SCAN / 100 + 1));
+        self::assertSame(200, $this->client->getResponse()->getStatusCode(), 'past the cap: an empty page, never an error');
+        $this->client->request('GET', '/dns/zones?q=big');
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
     }
 
     /**

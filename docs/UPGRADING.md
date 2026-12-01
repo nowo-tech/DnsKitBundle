@@ -11,16 +11,28 @@
 No configuration key, table or interface method changes.
 
 1. `composer update nowo-tech/dns-kit-bundle`.
-2. **Hidden zones answer 404**: `DnsSnapshotReaderInterface::zone()` / `records()` throw `DnsNotFoundException`
-   (`DNS_002`) instead of `DnsAccessDeniedException` when the person may not view the zone or its connection, and the
-   zone page answers 404 instead of 403 (a denied connection's edit page already did). The tenant gate and a refused
-   `View` keep answering 403. Adjust any code or test that expected 403 there.
+2. **Object-level denies answer 404**: when the person holds the permission but it is refused on one connection,
+   zone or record (a listener or a per-object checker), every service throws `DnsNotFoundException` (`DNS_002`)
+   instead of `DnsAccessDeniedException`: the reader's `zone()` / `records()`, `listLive()`, the zone and record
+   writes, the connection services and refresh requests; the zone page answers 404 instead of 403 (a denied
+   connection's edit page already did). `DnsSnapshotReaderInterface::zones()` with a connection filter on a hidden
+   connection returns an empty page (as for an unknown connection) instead of 403. The tenant gate and a refused
+   permission as such keep answering 403. Adjust any code or test that expected 403 there.
 3. **Cron for removed connections**: with the snapshot on and no Messenger purge (`refresh.queue: none`, or `auto`
    with no message bus) schedule `bin/console nowo:dns-kit:connection:purge` (every few minutes) or enable the
    Scheduler bridge; until it runs, a removed connection's snapshot stays (hidden) in the database. Its sealed token
    is now blanked at removal.
-4. Narrowed snapshot lists (search, status, expiry, record type) now report in `total` only the rows the person may
-   view; unfiltered lists are unchanged. The live lists leave out zones and records the person may not view.
+4. **Run `bin/console nowo:dns-kit:connection:purge` once after updating**: connections already marked `removing` by
+   0.2.0 still hold their real sealed token until they are purged (only new removals blank it).
+5. **Narrowed snapshot lists** (search, status, expiry, record type) for a person now count only the rows the person
+   may view and are read only as far as the requested page needs: `SnapshotPage::$exactTotal` false means `total` is
+   a lower bound (use `hasMore()` for "next"), and `SnapshotPage::$truncated` true means the list was cut at
+   `DnsSnapshotReader::SEARCH_SCAN` (2000) matches. Unfiltered lists and system contexts are unchanged. The new
+   `SnapshotPage` constructor arguments are optional. The live lists leave out zones and records the person may not
+   view.
+6. **Reserved key id**: `removed` can no longer be a secret-box key id (`secrets.keys`, DoctrineEncrypt `key_id` /
+   `previous`); it marks the blanked token of a removed connection. Rename such a key (add it under a new id, run
+   `nowo:dns-kit:secrets:rotate`) before updating.
 
 Deprecations: none.
 
