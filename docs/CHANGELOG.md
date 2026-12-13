@@ -13,6 +13,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.
+
 ## [0.2.1] - 2026-12-01
 
 Target 0.2.1 (delta audit ZGB of 0.2.0).
