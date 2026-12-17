@@ -21,6 +21,8 @@ All notable changes to this project are documented in this file. The format foll
   (REQ-TWIG-001).
 - `#[AsMessageHandler]` on the refresh, purge and scheduled refresh handlers (REQ-MSG-001); the kit keeps
   registering them explicitly.
+- `TwigPathsPass` registers a `FileExistenceResource` for `templates/bundles/NowoDnsKitBundle/`, so creating that
+  override directory invalidates the dev cache.
 
 ### Changed
 

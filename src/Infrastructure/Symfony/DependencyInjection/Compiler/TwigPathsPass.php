@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler;
 
 use Nowo\DnsKitBundle\Infrastructure\Symfony\Controller\DnsKitController;
+use Symfony\Component\Config\Resource\FileExistenceResource;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -57,6 +58,7 @@ final class TwigPathsPass implements CompilerPassInterface
         $projectDir = $container->hasParameter('kernel.project_dir') ? $container->getParameter('kernel.project_dir') : null;
         if (is_string($projectDir)) {
             $override = rtrim($projectDir, '/\\') . '/templates/bundles/' . self::TWIG_NAMESPACE;
+            $container->addResource(new FileExistenceResource($override));
             if (is_dir($override)) {
                 // @igor-ignore - Container compile-time DI mutation; not runtime worker state.
                 $definition->addMethodCall('prependPath', [$override, self::TWIG_NAMESPACE]);

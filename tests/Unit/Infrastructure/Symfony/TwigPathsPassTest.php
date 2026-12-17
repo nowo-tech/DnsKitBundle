@@ -12,15 +12,18 @@ use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\TwigPa
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use Symfony\Component\Config\Resource\FileExistenceResource;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Twig\Loader\FilesystemLoader;
 
+use function array_filter;
 use function array_values;
 use function dirname;
 use function mkdir;
 use function rmdir;
+use function str_contains;
 use function sys_get_temp_dir;
 use function uniqid;
 
@@ -106,6 +109,12 @@ final class TwigPathsPassTest extends TestCase
         $container->setDefinition(DnsKitController::class, new Definition(DnsKitController::class));
         $container->setDefinition('twig.loader.filesystem', new Definition(FilesystemLoader::class));
         (new TwigPathsPass())->process($container);
+
+        $resources = array_filter(
+            $container->getResources(),
+            static fn (object $resource): bool => $resource instanceof FileExistenceResource && str_contains((string) $resource, '/templates/bundles/NowoDnsKitBundle'),
+        );
+        self::assertCount(1, $resources);
 
         $calls = $container->getDefinition('twig.loader.filesystem')->getMethodCalls();
         self::assertCount(2, $calls);
