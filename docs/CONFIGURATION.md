@@ -6,6 +6,7 @@
 - [Settings table (REQ-RUNTIME-004)](#settings-table-req-runtime-004)
 - [Settings provider](#settings-provider)
 - [Secrets](#secrets)
+  - [Key rotation](#key-rotation)
 - [Security](#security)
 - [Snapshot and refresh (0.2.0)](#snapshot-and-refresh-020)
 - [Pages (0.2.0)](#pages-020)
@@ -221,7 +222,9 @@ Put `ui.path_prefix` behind your firewall (`access_control` with `IS_AUTHENTICAT
 through the access checker and its events ([USAGE.md](USAGE.md#pages)). They need `symfony/twig-bundle`,
 `symfony/form`, `symfony/security-csrf` and `nowo-tech/ui-kit-bundle` ^2.77 (`twig/extra-bundle` and
 `twig/string-extra` are requirements of the kit); a missing one fails the build with its name, and so does form CSRF
-protection switched off (`framework.csrf_protection`, `framework.form.csrf_protection`).
+protection switched off (`framework.csrf_protection`, `framework.form.csrf_protection`). The templates live in the
+Twig namespace `@NowoDnsKitBundle`, registered only with the pages on; to override one see
+[USAGE.md](USAGE.md#overriding-templates-req-twig-001).
 
 ## Host ports
 

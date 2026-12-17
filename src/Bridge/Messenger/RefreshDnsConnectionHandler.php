@@ -13,6 +13,7 @@ use Nowo\DnsKitBundle\Domain\Exception\DnsKitException;
 use Nowo\DnsKitBundle\Domain\Value\ConnectionId;
 use Nowo\DnsKitBundle\Domain\Value\TenantRef;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 
 /**
@@ -24,6 +25,7 @@ use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
  * `LogicException` is turned into an unrecoverable failure, never retried (route the message to a bus without that
  * middleware). A malformed message is dropped with a warning.
  */
+#[AsMessageHandler]
 final readonly class RefreshDnsConnectionHandler
 {
     /**

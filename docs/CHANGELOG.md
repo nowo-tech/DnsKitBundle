@@ -13,9 +13,25 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Twig namespace `@NowoDnsKitBundle` (REQ-TWIG-002), registered by `TwigPathsPass` when `ui.enabled` is true:
+  `templates/bundles/NowoDnsKitBundle/` first, then the paths registered for the old namespace, then the bundle views
+  (plus `@!NowoDnsKitBundle`). USAGE documents the override procedure, the freeze rule and the `<subpath>` list
+  (REQ-TWIG-001).
+- `#[AsMessageHandler]` on the refresh, purge and scheduled refresh handlers (REQ-MSG-001); the kit keeps
+  registering them explicitly.
+
 ### Changed
 
 - Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.
+- The pages and their includes render `@NowoDnsKitBundle/...`.
+- Tables of contents list every `##` / `###` section (REQ-DOCS-005).
+
+### Deprecated
+
+- The Twig namespace `@NowoDnsKit` (Symfony's default name, used up to 0.2.x); removed in 1.0.0. See UPGRADING
+  "To 0.3.0".
 
 ## [0.2.1] - 2026-12-01
 

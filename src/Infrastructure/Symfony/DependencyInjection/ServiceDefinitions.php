@@ -474,6 +474,7 @@ final class ServiceDefinitions
         $container->setAlias(DnsSnapshotReaderInterface::class, DnsSnapshotReader::class)->setPublic(true);
 
         if ($messenger) {
+            // The handlers carry #[AsMessageHandler] (REQ-MSG-001); these definitions are not autoconfigured, so the tag is explicit.
             $container->setDefinition(PurgeDnsConnectionHandler::class, (new Definition(PurgeDnsConnectionHandler::class, [new Reference(DnsSnapshotMaintenance::class), $logger]))
                 ->addTag('messenger.message_handler', ['handles' => PurgeDnsConnection::class])->addTag('monolog.logger', ['channel' => 'dns_kit']));
             $container->setDefinition(RefreshDnsConnectionHandler::class, (new Definition(RefreshDnsConnectionHandler::class, [new Reference(DnsSnapshotRefresherInterface::class), $logger]))

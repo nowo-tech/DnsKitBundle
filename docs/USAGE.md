@@ -4,12 +4,20 @@
 
 - [Concepts](#concepts)
 - [Standard Symfony host](#standard-symfony-host)
+  - [Connections](#connections)
+  - [Zones](#zones)
+  - [Records](#records)
 - [DDD / hexagonal host](#ddd--hexagonal-host)
+  - [Ports to implement](#ports-to-implement)
+  - [Wiring](#wiring)
+  - [Calling from a command handler](#calling-from-a-command-handler)
 - [Contexts and idempotency](#contexts-and-idempotency)
 - [Errors](#errors)
 - [Events and audit](#events-and-audit)
 - [Snapshot and refresh](#snapshot-and-refresh)
 - [Pages](#pages)
+  - [Overriding templates (REQ-TWIG-001)](#overriding-templates-req-twig-001)
+  - [Access-check events](#access-check-events)
 - [Console reference](#console-reference)
 - [Provider contract test kit](#provider-contract-test-kit)
 - [Testing your host](#testing-your-host)
@@ -251,6 +259,35 @@ $records->delete($context, $connectionId, $zone->providerZoneId, $recordId, $rec
 No signed-in user ⇒ your firewall's login or 401; a gated tenant ⇒ 403 "not included in your plan"; a refused
 permission ⇒ 403; an unknown or foreign id, or a connection / zone / record the person may not view ⇒ 404; every POST carries its CSRF token. The pages use UiKit's layout
 (`ui.layout` to choose another one) and the `NowoDnsKitBundle` translations (10 locales).
+
+### Overriding templates (REQ-TWIG-001)
+
+The pages render through the Twig namespace `@NowoDnsKitBundle` (0.3.0), registered only when `ui.enabled` is true
+([CONFIGURATION.md](CONFIGURATION.md#pages-020)). Prefer upgrade-safe customisation first: `ui.layout` points the pages
+at your own layout, and UiKit's look-and-feel configuration styles them, so new package versions keep shipping their
+page fixes. Override a template only when that is not enough:
+
+1. Pick the `<subpath>` from the table below.
+2. Create `templates/bundles/NowoDnsKitBundle/<subpath>` in your application (same file name).
+3. Clear the cache (`php bin/console cache:clear`).
+
+An application file at the override path **always wins** and **will not pick up vendor changes** for that path until
+you delete it or merge the new vendor file (`vendor/nowo-tech/dns-kit-bundle/src/Resources/views/<subpath>`) into it.
+Prefer overriding a partial over a whole page. Inside an override, `{% extends '@!NowoDnsKitBundle/<subpath>' %}`
+reaches the vendor copy.
+
+| `<subpath>` | Purpose |
+| --- | --- |
+| `connections.html.twig` | Connections list with their refresh state and row actions |
+| `connection_form.html.twig` | Add a connection, rename it, replace its token |
+| `zones.html.twig` | Zones of the tenant from the snapshot |
+| `zone.html.twig` | One zone's facts and records |
+| `_notice.html.twig` | Notice above a list (success / error) |
+| `_truncated.html.twig` | Warning when a filtered list was cut at the scan cap |
+
+`@NowoDnsKit/...` (the 0.2.x name, Symfony's default for the bundle) still resolves and is **deprecated**: it is
+removed in 1.0.0. Paths you registered for it (`twig.paths`, a custom `twig.default_path`) are also searched for
+`@NowoDnsKitBundle/...`. See [UPGRADING.md](UPGRADING.md#to-030).
 
 ### Access-check events
 

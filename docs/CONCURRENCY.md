@@ -6,6 +6,7 @@
 - [Write paths](#write-paths)
 - [Idempotency](#idempotency)
 - [Conflict answers](#conflict-answers)
+- [Refresh run (0.2.0)](#refresh-run-020)
 - [Race tests](#race-tests)
 - [Accepted residual risk](#accepted-residual-risk)
 

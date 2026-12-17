@@ -2,9 +2,25 @@
 
 ## Table of contents
 
+- [To 0.3.0](#to-030)
 - [To 0.2.1](#to-021)
 - [To 0.2.0](#to-020)
 - [To 0.1.0](#to-010)
+
+## To 0.3.0
+
+No configuration key, table or interface method changes.
+
+1. `composer update nowo-tech/dns-kit-bundle`.
+2. **Twig namespace `@NowoDnsKitBundle`** (REQ-TWIG-002): the pages now render `@NowoDnsKitBundle/<subpath>`. The
+   override directory does not change: files under `templates/bundles/NowoDnsKitBundle/` keep winning. Paths you
+   registered for the old namespace (`twig.paths: {'%kernel.project_dir%/x': NowoDnsKit}`, a custom
+   `twig.default_path`) are searched for the new one too, so existing overrides keep applying.
+3. **`@NowoDnsKit` is deprecated**: it still resolves (Symfony registers it for the bundle), but replace every
+   `@NowoDnsKit/` and `@!NowoDnsKit/` in your own templates and code with `@NowoDnsKitBundle/` and `@!NowoDnsKitBundle/`.
+   It is removed in 1.0.0.
+4. **Messenger handlers** carry `#[AsMessageHandler]` (REQ-MSG-001). The kit still registers them itself (they are
+   not autoconfigured), so nothing changes in your wiring; do not register them a second time.
 
 ## To 0.2.1
 

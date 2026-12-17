@@ -7,6 +7,7 @@
 - [Layer rules](#layer-rules)
 - [Architecture checks](#architecture-checks)
 - [Flow of a record write](#flow-of-a-record-write)
+- [Flow of a refresh (0.2.0)](#flow-of-a-refresh-020)
 - [Persistence](#persistence)
 - [Host kinds](#host-kinds)
 

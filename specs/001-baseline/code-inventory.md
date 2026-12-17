@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)
 **Package**: `nowo-tech/dns-kit-bundle`
-**Last audited**: 2026-12-02 (0.2.0, branch `feat/0.2.0-snapshot`)
+**Last audited**: 2026-12-17 (0.3.0 Unreleased, branch `fix/req-audit-2026-12-17`)
 
 Scope: every file under `src/` (PHP classes, interfaces, enums and traits, the Doctrine XML mappings, the Twig templates and the routes file, the
 translation catalogues; `src/Testing` ships with the package and counts as production). Audit command:
@@ -203,6 +203,7 @@ translation catalogues; `src/Testing` ships with the package and counts as produ
 | `src/Infrastructure/Symfony/Command/ZonesListCommand.php` | Events, audit, storage, console, translations | FR-CONSOLE-001 |
 | `src/Infrastructure/Symfony/Controller/DnsKitController.php` | Pages and access events | FR-UI-001 |
 | `src/Infrastructure/Symfony/DependencyInjection/Compiler/DnsKitPass.php` | Bundle and DI | FR-BUNDLE-001 |
+| `src/Infrastructure/Symfony/DependencyInjection/Compiler/TwigPathsPass.php` | Bundle and DI (Twig namespace `@NowoDnsKitBundle`, overrides first) | FR-BUNDLE-001 |
 | `src/Infrastructure/Symfony/DependencyInjection/ConfigurationTree.php` | Bundle and DI | FR-BUNDLE-001 |
 | `src/Infrastructure/Symfony/DependencyInjection/Requirement.php` | Bundle and DI | FR-BUNDLE-001 |
 | `src/Infrastructure/Symfony/DependencyInjection/ServiceDefinitions.php` | Bundle and DI | FR-BUNDLE-001 |

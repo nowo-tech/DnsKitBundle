@@ -253,7 +253,7 @@ final readonly class DnsKitController
             $zones      = $this->reader->zones($context, $filter, $this->page($request));
             $query      = array_filter(['q' => $filter->search, 'connection' => $connection instanceof ConnectionId ? $connection->value : '', 'status' => $status !== null ? $status->value : '', 'expiring' => $filter->expiringWithinDays !== null ? '1' : '', 'deleted' => $filter->includeDeleted ? '1' : ''], static fn (string $v): bool => $v !== '');
 
-            return $this->render('@NowoDnsKit/zones.html.twig', [
+            return $this->render('@NowoDnsKitBundle/zones.html.twig', [
                 'page'        => $this->pages->zones($zones, $form->createView(), $labels, $query),
                 'connections' => $labels,
                 'now'         => $this->clock->now(),
@@ -280,7 +280,7 @@ final readonly class DnsKitController
             $records = $this->reader->records($context, $zoneId, $filter, $this->page($request));
             $query   = array_filter(['q' => $filter->search, 'type' => $type !== null ? $type->value : ''], static fn (string $v): bool => $v !== '');
 
-            return $this->render('@NowoDnsKit/zone.html.twig', [
+            return $this->render('@NowoDnsKitBundle/zone.html.twig', [
                 'page'      => $this->pages->zone($zone, $records, $form->createView(), $query),
                 'zone'      => $zone,
                 'now'       => $this->clock->now(),
@@ -363,7 +363,7 @@ final readonly class DnsKitController
             }
         }
 
-        return $this->render('@NowoDnsKit/connections.html.twig', [
+        return $this->render('@NowoDnsKitBundle/connections.html.twig', [
             'page'   => $this->pages->connections($rows, $actions, $canManage),
             'notice' => $notice,
             'now'    => $now,
@@ -377,7 +377,7 @@ final readonly class DnsKitController
      */
     private function formPage(string $mode, FormInterface $form, ?TokenCheck $check, ?string $label): Response
     {
-        return $this->render('@NowoDnsKit/connection_form.html.twig', [
+        return $this->render('@NowoDnsKitBundle/connection_form.html.twig', [
             'page'  => $this->pages->connectionForm($mode, $form->createView(), $label),
             'check' => $check,
         ], $form->isSubmitted() && $form->getErrors(true)->count() > 0 ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK);

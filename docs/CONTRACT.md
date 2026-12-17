@@ -21,13 +21,32 @@ checked against the current reference before S1 is built. Nothing here was brows
 - [3. Shape](#3-shape)
 - [4. Layout and architecture rules (REQ-ARCH-001, REQ-ARCH-002)](#4-layout-and-architecture-rules-req-arch-001-req-arch-002)
 - [5. Domain model](#5-domain-model)
+  - [5.1 Value objects (`Domain\Value`, `final readonly`, validated in the constructor, regexes anchored with `/D`)](#51-value-objects-domainvalue-final-readonly-validated-in-the-constructor-regexes-anchored-with-d)
+  - [5.2 DTOs (`Domain\Dto`, `final readonly`, scalars / VOs / enums / lists only)](#52-dtos-domaindto-final-readonly-scalars--vos--enums--lists-only)
+  - [5.3 Enums and record content rules](#53-enums-and-record-content-rules)
+  - [5.4 Exceptions (`Domain\Exception`, base `DnsKitException`; static English messages, never the token, never a raw provider body)](#54-exceptions-domainexception-base-dnskitexception-static-english-messages-never-the-token-never-a-raw-provider-body)
 - [6. Storage](#6-storage)
+  - [6.1 Conventions](#61-conventions)
+  - [6.2 Tables](#62-tables)
 - [7. Ports](#7-ports)
+  - [7.1 Provider port](#71-provider-port)
+  - [7.2 Cloudflare adapter (`Infrastructure\Cloudflare`)](#72-cloudflare-adapter-infrastructurecloudflare)
+  - [7.3 Host ports](#73-host-ports)
 - [8. Application services (all take a `DnsCommandContext`)](#8-application-services-all-take-a-dnscommandcontext)
 - [9. Snapshot and refresh (0.2.0)](#9-snapshot-and-refresh-020)
+  - [9.1 Triggers](#91-triggers)
+  - [9.2 Run (one connection)](#92-run-one-connection)
+  - [9.3 Retention (Q-DNS-10)](#93-retention-q-dns-10)
 - [10. Concurrency (REQ-RUNTIME-003)](#10-concurrency-req-runtime-003)
 - [11. Write algorithms](#11-write-algorithms)
+  - [11.1 Common](#111-common)
+  - [11.2 Idempotency (REQ-RUNTIME-003 rule 7)](#112-idempotency-req-runtime-003-rule-7)
+  - [11.3 Proxied (Q-DNS-4)](#113-proxied-q-dns-4)
+  - [11.4 Zone delete (Q-DNS-3)](#114-zone-delete-q-dns-3)
 - [12. Token handling and redaction](#12-token-handling-and-redaction)
+  - [12.1 Input](#121-input)
+  - [12.2 At rest](#122-at-rest)
+  - [12.3 Never in output](#123-never-in-output)
 - [13. Events and audit](#13-events-and-audit)
 - [14. Outbound policy (REQ-RUNTIME-001, SSRF)](#14-outbound-policy-req-runtime-001-ssrf)
 - [15. Configuration and SETTINGS (REQ-SF-006, REQ-RUNTIME-004)](#15-configuration-and-settings-req-sf-006-req-runtime-004)
@@ -96,7 +115,7 @@ SPF / DKIM / DMARC fixes (Beacon follow-up); an instance-wide view across tenant
 | Item | Proposal |
 |---|---|
 | Name | `DnsKitBundle`, Composer `nowo-tech/dns-kit-bundle`, GitHub `nowo-tech/DnsKitBundle` (public, MIT; Q-DNS-1) |
-| Namespace / class | `Nowo\DnsKitBundle` / `NowoDnsKitBundle`; config root `nowo_dns_kit`; Twig `@NowoDnsKit`; translation domain `NowoDnsKitBundle` (en, es, ca, eu, gl, fr, pt) |
+| Namespace / class | `Nowo\DnsKitBundle` / `NowoDnsKitBundle`; config root `nowo_dns_kit`; Twig `@NowoDnsKitBundle` (0.3.0; `@NowoDnsKit`, the 0.2.x name, deprecated until 1.0.0); translation domain `NowoDnsKitBundle` (en, es, ca, eu, gl, fr, pt) |
 | PHP / Symfony | `>=8.2`; `^7.4 \|\| ^8.0` (8.2 only after 8.2.0 stable); demos Symfony 7.4 + 8.1 on FrankenPHP worker |
 | Runtime deps | `doctrine/dbal ^3.8.2 \|\| ^4.0`, `doctrine/orm ^3` (read-only mapping), `doctrine/doctrine-bundle`, `symfony/{framework-bundle,http-kernel,config,dependency-injection,event-dispatcher,http-client,clock,uid,console}`, `psr/log`, `psr/clock`, `nowo-tech/transaction-contract ^1.1`, `nowo-tech/transaction-doctrine ^1.10`, `nowo-tech/outbound-url-guard-bundle ^1.5`, `ext-sodium`, `ext-intl` (IDN), `ext-json` |
 | Suggest | `nowo-tech/doctrine-encrypt-bundle ^2.15` (secret box bridge), `symfony/messenger` (queued refresh), `symfony/scheduler`, `symfony/security-bundle` + `nowo-tech/ui-kit-bundle` + `nowo-tech/form-kit-bundle` (UI), `nowo-tech/audit-kit-bundle` (audit bridge), `nowo-tech/runtime-setting-contract` (settings source), `nowo-tech/http-log-bundle` |

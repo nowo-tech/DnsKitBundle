@@ -10,7 +10,7 @@
 {% trans_default_domain 'NowoDnsKitBundle' %}
 
 {% block nowo_ui_list_filters %}
-    {{ include('@NowoDnsKit/_truncated.html.twig', {truncated: truncated|default(false), scan_max: scan_max|default(0), bundle: page.bundle}) }}
+    {{ include('@NowoDnsKitBundle/_truncated.html.twig', {truncated: truncated|default(false), scan_max: scan_max|default(0), bundle: page.bundle}) }}
     {{ parent() }}
 {% endblock %}
 
