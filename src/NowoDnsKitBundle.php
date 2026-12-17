@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DnsKitBundle;
 
 use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\DnsKitPass;
+use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\TwigPathsPass;
 use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
 use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\ServiceDefinitions;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
@@ -61,6 +62,7 @@ final class NowoDnsKitBundle extends AbstractBundle
     {
         parent::build($container);
         $container->addCompilerPass(new DnsKitPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, 10);
+        $container->addCompilerPass(new TwigPathsPass());
     }
 
     /**

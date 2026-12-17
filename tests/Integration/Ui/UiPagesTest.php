@@ -36,9 +36,12 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Security\Core\User\InMemoryUser;
+use Twig\Environment;
 
 use function array_key_last;
+use function dirname;
 use function rawurlencode;
+use function realpath;
 use function sprintf;
 use function str_contains;
 use function str_repeat;
@@ -70,6 +73,20 @@ final class UiPagesTest extends KernelTestCase
         $client->disableReboot();
         $this->client = $client;
         $this->api    = $this->service('test.fake_api', FakeCloudflareApi::class);
+    }
+
+    #[Test]
+    public function theCanonicalNamespaceAndTheDeprecatedOneBothResolve(): void
+    {
+        $twig   = $this->service('twig', Environment::class);
+        $loader = $twig->getLoader();
+        foreach (['@NowoDnsKitBundle/zones.html.twig', '@!NowoDnsKitBundle/zones.html.twig', '@NowoDnsKit/zones.html.twig'] as $name) {
+            self::assertTrue($loader->exists($name), $name);
+        }
+        self::assertSame(
+            (string) realpath(dirname(__DIR__, 3) . '/src/Resources/views/zones.html.twig'),
+            realpath($loader->getSourceContext('@NowoDnsKitBundle/zones.html.twig')->getPath()),
+        );
     }
 
     #[Test]

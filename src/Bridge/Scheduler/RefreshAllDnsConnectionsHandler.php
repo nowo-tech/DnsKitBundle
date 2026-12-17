@@ -7,6 +7,7 @@ namespace Nowo\DnsKitBundle\Bridge\Scheduler;
 use Nowo\DnsKitBundle\Application\DnsSnapshotMaintenance;
 use Nowo\DnsKitBundle\Application\DnsSnapshotRefresher;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Throwable;
 
 /**
@@ -16,6 +17,7 @@ use Throwable;
  * resumed at the next tick; it never holds back the tick's refreshes (ZGB-L6), and a request that fails never holds back
  * the purge (ZGE-L3).
  */
+#[AsMessageHandler]
 final readonly class RefreshAllDnsConnectionsHandler
 {
     /**

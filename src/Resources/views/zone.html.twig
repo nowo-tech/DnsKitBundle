@@ -23,7 +23,7 @@
         <dt>{{ 'ui.zone.records'|trans }}</dt>
         <dd>{{ zone.recordCount }}</dd>
     </dl>
-    {{ include('@NowoDnsKit/_truncated.html.twig', {truncated: truncated|default(false), scan_max: scan_max|default(0), bundle: _b}) }}
+    {{ include('@NowoDnsKitBundle/_truncated.html.twig', {truncated: truncated|default(false), scan_max: scan_max|default(0), bundle: _b}) }}
     {{ parent() }}
 {% endblock %}
 

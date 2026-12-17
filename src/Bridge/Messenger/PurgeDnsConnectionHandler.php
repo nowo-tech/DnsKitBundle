@@ -9,11 +9,13 @@ use Nowo\DnsKitBundle\Domain\Exception\DnsKitException;
 use Nowo\DnsKitBundle\Domain\Value\ConnectionId;
 use Nowo\DnsKitBundle\Domain\Value\TenantRef;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 /**
  * Handles {@see PurgeDnsConnection}: deletes the removing connection's snapshot in chunks, then its row. A lock
  * conflict is rethrown (Messenger retries; `connection:purge` finishes it anyway). A malformed message is dropped.
  */
+#[AsMessageHandler]
 final readonly class PurgeDnsConnectionHandler
 {
     /**

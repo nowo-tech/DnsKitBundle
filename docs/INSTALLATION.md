@@ -8,6 +8,8 @@
 - [Root key](#root-key)
 - [Supported databases](#supported-databases)
 - [Create the tables](#create-the-tables)
+  - [Reference DDL](#reference-ddl)
+  - [Snapshot tables (0.2.0, `snapshot.enabled: true`)](#snapshot-tables-020-snapshotenabled-true)
 - [Optional packages](#optional-packages)
 - [First connection](#first-connection)
 
