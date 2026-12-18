@@ -25,6 +25,8 @@ final readonly class ZoneSnapshotView
      * @param list<string> $nameServers
      * @param list<string> $originalNameServers
      * @param array<string, EnrichmentGap> $gaps
+     * @param list<SnapshotWarning> $warnings what the last refresh of the zone left out (0.3.1): "skipped N records
+     *                                        of type X", malformed records, sections unavailable (permission)
      */
     public function __construct(
         public ZoneSnapshotId $id,
@@ -49,6 +51,7 @@ final readonly class ZoneSnapshotView
         public ?DateTimeImmutable $activatedOn,
         public ?DateTimeImmutable $deletedAt,
         public int $version,
+        public array $warnings = [],
     ) {
     }
 

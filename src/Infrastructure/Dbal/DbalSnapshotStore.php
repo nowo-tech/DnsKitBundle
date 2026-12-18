@@ -17,6 +17,7 @@ use Nowo\DnsKitBundle\Domain\Dto\RecordFilter;
 use Nowo\DnsKitBundle\Domain\Dto\RecordSnapshotView;
 use Nowo\DnsKitBundle\Domain\Dto\RefreshStateView;
 use Nowo\DnsKitBundle\Domain\Dto\SnapshotPage;
+use Nowo\DnsKitBundle\Domain\Dto\SnapshotWarning;
 use Nowo\DnsKitBundle\Domain\Dto\Zone;
 use Nowo\DnsKitBundle\Domain\Dto\ZoneDetails;
 use Nowo\DnsKitBundle\Domain\Dto\ZoneFilter;
@@ -72,6 +73,9 @@ final readonly class DbalSnapshotStore implements DnsSnapshotStoreInterface
 
     /** The record fields compared to tell a changed record from an unchanged one. */
     private const RECORD_DIFF = ['record_type', 'name', 'content', 'ttl', 'proxied', 'proxiable', 'priority', 'comment'];
+
+    /** Key of a zone's warnings inside its `gaps` JSON (0.3.1). */
+    private const WARNINGS_KEY = '_warnings';
 
     /** The zone fields compared to tell a changed zone from an unchanged one. */
     private const ZONE_DIFF = ['name', 'status', 'paused', 'zone_type', 'plan_name', 'name_servers', 'original_name_servers', 'original_registrar', 'account_id', 'account_name', 'ssl_mode', 'registrar_expires_on', 'gaps'];
@@ -244,7 +248,7 @@ final readonly class DbalSnapshotStore implements DnsSnapshotStoreInterface
         $values = $this->zoneValues($zone) + [
             'ssl_mode'             => $details->sslMode?->value,
             'registrar_expires_on' => DbalValues::instant($details->registrarExpiresOn),
-            'gaps'                 => DbalValues::json(array_map(static fn (EnrichmentGap $gap): string => $gap->value, $details->gaps)),
+            'gaps'                 => DbalValues::json($this->gapsJson($details)),
         ];
         $existing = $this->zoneRow($tenant, $connection, $zone->id, true);
         if ($existing === null) {
@@ -869,8 +873,14 @@ final readonly class DbalSnapshotStore implements DnsSnapshotStoreInterface
         if (!ConnectionId::isValid($id) || !ConnectionId::isValid($connection) || preg_match(ProviderZoneId::PATTERN, $zoneId) !== 1 || $name === null) {
             return null;
         }
-        $gaps = [];
+        $gaps     = [];
+        $warnings = [];
         foreach (DbalValues::readJson($row['gaps'] ?? null) as $key => $gap) {
+            if ($key === self::WARNINGS_KEY) {
+                $warnings = SnapshotWarning::listFromArray($gap);
+
+                continue;
+            }
             $known = is_string($gap) ? EnrichmentGap::tryFrom($gap) : null;
             if ($known !== null) {
                 $gaps[(string) $key] = $known;
@@ -901,7 +911,24 @@ final readonly class DbalSnapshotStore implements DnsSnapshotStoreInterface
             DbalValues::readInstant($row['activated_on'] ?? null),
             DbalValues::readInstant($row['deleted_at'] ?? null),
             DbalValues::int($row['version'] ?? null),
+            $warnings,
         );
+    }
+
+    /**
+     * The `gaps` column of a zone: its enrichment gaps, plus (0.3.1) its warnings under {@see self::WARNINGS_KEY}
+     * (a key no gap uses; readers before 0.3.1 skip it, as it is not a gap string). No schema change.
+     *
+     * @return array<string, mixed>
+     */
+    private function gapsJson(ZoneDetails $details): array
+    {
+        $json = array_map(static fn (EnrichmentGap $gap): string => $gap->value, $details->gaps);
+        if ($details->warnings !== []) {
+            $json[self::WARNINGS_KEY] = array_map(static fn (SnapshotWarning $warning): array => $warning->toArray(), $details->warnings);
+        }
+
+        return $json;
     }
 
     /**

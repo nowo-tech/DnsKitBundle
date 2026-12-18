@@ -348,10 +348,10 @@ the dist kit) is the conformance suite for later providers.
 
 | Port method | Cloudflare v4 call (base `https://api.cloudflare.com/client/v4`; all to verify against the Cloudflare docs) |
 |---|---|
-| `verifyToken` | `GET /user/tokens/verify` (user tokens); on `1000`-style "invalid" for account tokens, `GET /accounts/{id}/tokens/verify` for each account seen in `GET /accounts`; scopes by probes: `GET /zones?per_page=5` (ZoneRead), `GET /zones/{first}/dns_records?per_page=5` (DnsRead), `GET /zones/{first}/settings/ssl` (ZoneSettingsRead), `GET /accounts/{id}/registrar/domains?per_page=5` (RegistrarRead); `ZoneEdit` / `DnsEdit` from the zone objects' `permissions` array when present (e.g. `#dns_records:edit`), else `Unknown` |
+| `verifyToken` | `GET /user/tokens/verify` (user tokens); on `1000`-style "invalid" for account tokens, `GET /accounts/{id}/tokens/verify` for each account seen in `GET /accounts`; scopes by probes: `GET /zones?per_page=5` (ZoneRead), `GET /zones/{first}/dns_records?per_page=5` (DnsRead), `GET /zones/{first}/settings/ssl` (ZoneSettingsRead), `GET /accounts/{id}/registrar/registrations?per_page=5` (RegistrarRead; 0.3.1, was `registrar/domains`); `ZoneEdit` / `DnsEdit` from the zone objects' `permissions` array when present (e.g. `#dns_records:edit`), else `Unknown` |
 | `listAccounts` | `GET /accounts?page=&per_page=50` |
 | `listZones` | `GET /zones?page=&per_page=50&name=` (`result_info.page`, `total_pages`; cursor = next page number, opaque) |
-| `zoneDetails` | `GET /zones/{id}/settings/ssl` → `result.value`; `GET /accounts/{account}/registrar/domains/{name}` → `expires_at` |
+| `zoneDetails` | `GET /zones/{id}/settings/ssl` → `result.value`; `GET /accounts/{account}/registrar/registrations/{name}` → `expires_at` (0.3.1, was `registrar/domains/{name}`) |
 | `listRecords` | `GET /zones/{id}/dns_records?page=&per_page=<capability>&type=` (records `per_page` max to verify; assume 5 000, fall back to 100) |
 | `createZone` | `POST /zones` `{"name","account":{"id"},"type":"full"}` → `result.name_servers` |
 | `deleteZone` | `DELETE /zones/{id}` |

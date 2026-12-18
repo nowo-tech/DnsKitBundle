@@ -11,6 +11,7 @@
 - [Snapshot and refresh (0.2.0)](#snapshot-and-refresh-020)
 - [Pages (0.2.0)](#pages-020)
 - [Host ports](#host-ports)
+- [HTTP client (0.3.1)](#http-client-031)
 - [Timeouts](#timeouts)
 - [Rules checked at build time](#rules-checked-at-build-time)
 - [Translations](#translations)
@@ -25,7 +26,9 @@ nowo_dns_kit:
         table_prefix: nowo_         # '' or [a-z][a-z0-9_]{0,15}
         mapping: xml                # xml | attribute (read-only mapping of the two tables)
     providers:
-        cloudflare: { enabled: true }
+        cloudflare:
+            enabled: true
+            http_client: null       # 0.3.1: service id of an HttpClientInterface (null: the kit's own nowo_dns_kit.http_client)
     gate: null                      # service id of a DnsTenantGateInterface (default: every tenant enabled)
     tenant_resolver: null           # service id of a DnsTenantResolverInterface (default: the single tenant "default")
     actor_resolver: null            # service id of a DnsActorResolverInterface (default: the security user identifier)
@@ -118,6 +121,7 @@ settings never come from a database.
 | `secrets.doctrine_encrypt` | map | see above | no | **env-only** (bootstrap) |
 | `doctrine` | map | see above | no | **env-only** (bootstrap) |
 | `providers.cloudflare.enabled` | bool | `true` | no | **env-only** (bootstrap) |
+| `providers.cloudflare.http_client` | service id | `null` | no | **env-only** (bootstrap, 0.3.1) |
 | `security` | map | see above | no | **env-only** (REQ-UI-002; bootstrap) |
 | `audit.sink` | service id | `null` | no | **env-only** (bootstrap) |
 | `audit.auditkit` | bool | `true` | no | **env-only** (bootstrap) |
@@ -240,6 +244,22 @@ Twig namespace `@NowoDnsKitBundle`, registered only with the pages on; to overri
 | `DnsProviderInterface` | tag `nowo_dns_kit.provider` (autoconfigured) | Cloudflare |
 | `DnsRefreshQueueInterface` (0.2.0) | `refresh.queue` or alias | Messenger when a bus exists, else deferred |
 | `DnsSnapshotStoreInterface`, `DnsDataEraserInterface`, `DnsSleeperInterface` (0.2.0) | alias | DBAL / clock |
+
+## HTTP client (0.3.1)
+
+The Cloudflare adapter sends every call through the service **`nowo_dns_kit.http_client`**
+(`ServiceDefinitions::HTTP_CLIENT`). By default it is the kit's own client (`HttpClient::create()`, no logger, not
+traced by the profiler). A host that wants the calls in its own logs or third-party call view can either:
+
+- **decorate** it (`#[AsDecorator('nowo_dns_kit.http_client')]` or `decorates: nowo_dns_kit.http_client`), or
+- **replace** it with `providers.cloudflare.http_client: <service id of an HttpClientInterface>` (the kit's id
+  becomes an alias of yours; a scoped client from `framework.http_client.scoped_clients` works).
+
+Either way the kit still sets every request option itself: the constant base URL, the address pinned by
+OutboundUrlGuard (private networks refused), `max_redirects: 0`, TLS verification, the timeouts from the settings and the
+streamed body cap. The token travels in the `Authorization` header: a logging decorator or call log **must redact
+that header** (and should not store response bodies, which hold record content). The optional key is additive: with
+no change the kit behaves as in 0.3.0.
 
 ## Timeouts
 

@@ -1,0 +1,148 @@
+{
+  "success": true,
+  "errors": [],
+  "messages": [],
+  "result": [
+    {
+      "id": "023e105f4ecef8ad9ca31a8372d0c353",
+      "name": "example.com",
+      "status": "active",
+      "paused": false,
+      "type": "full",
+      "development_mode": 0,
+      "account": {
+        "id": "01a7362d577a6c3019a474fd6f485823",
+        "name": "Example Account"
+      },
+      "owner": {
+        "id": null,
+        "type": "user",
+        "email": null
+      },
+      "meta": {
+        "step": 2,
+        "custom_certificate_quota": 0,
+        "page_rule_quota": 3,
+        "phishing_detected": false,
+        "cdn_only": false,
+        "dns_only": false,
+        "foundation_dns": false
+      },
+      "plan": {
+        "id": "0feeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "name": "Free Website",
+        "price": 0,
+        "currency": "USD",
+        "frequency": "",
+        "is_subscribed": false,
+        "can_subscribe": false,
+        "legacy_id": "free",
+        "legacy_discount": false,
+        "externally_managed": false
+      },
+      "name_servers": [
+        "ada.ns.cloudflare.com",
+        "bob.ns.cloudflare.com"
+      ],
+      "original_name_servers": [
+        "ns1.registrar.example",
+        "ns2.registrar.example"
+      ],
+      "original_registrar": "example registrar, inc.",
+      "original_dnshost": null,
+      "vanity_name_servers": [],
+      "cname_suffix": null,
+      "verification_key": null,
+      "created_on": "2014-01-01T05:20:00.12345Z",
+      "modified_on": "2014-01-01T05:20:00.12345Z",
+      "activated_on": "2014-01-02T00:01:00.12345Z",
+      "permissions": [
+        "#worker:read",
+        "#dns_records:read",
+        "#dns_records:edit",
+        "#zone:read"
+      ],
+      "tenant": {
+        "id": null,
+        "name": null
+      },
+      "tenant_unit": {
+        "id": null
+      }
+    },
+    {
+      "id": "9a7806061c88ada191ed06f989cc3dac",
+      "name": "example.net",
+      "status": "pending",
+      "paused": true,
+      "type": "partial",
+      "development_mode": 0,
+      "account": {
+        "id": "01a7362d577a6c3019a474fd6f485823",
+        "name": "Example Account"
+      },
+      "owner": {
+        "id": null,
+        "type": "user",
+        "email": null
+      },
+      "meta": {
+        "step": 2,
+        "custom_certificate_quota": 0,
+        "page_rule_quota": 3,
+        "phishing_detected": false,
+        "cdn_only": false,
+        "dns_only": false,
+        "foundation_dns": false
+      },
+      "plan": {
+        "id": "0feeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "name": "Free Website",
+        "price": 0,
+        "currency": "USD",
+        "frequency": "",
+        "is_subscribed": false,
+        "can_subscribe": false,
+        "legacy_id": "free",
+        "legacy_discount": false,
+        "externally_managed": false
+      },
+      "name_servers": [
+        "ada.ns.cloudflare.com",
+        "bob.ns.cloudflare.com"
+      ],
+      "original_name_servers": [
+        "ns1.registrar.example",
+        "ns2.registrar.example"
+      ],
+      "original_registrar": "example registrar, inc.",
+      "original_dnshost": null,
+      "vanity_name_servers": [],
+      "cname_suffix": null,
+      "verification_key": null,
+      "created_on": "2014-01-01T05:20:00.12345Z",
+      "modified_on": "2014-01-01T05:20:00.12345Z",
+      "activated_on": null,
+      "permissions": [
+        "#worker:read",
+        "#dns_records:read",
+        "#dns_records:edit",
+        "#zone:read"
+      ],
+      "tenant": {
+        "id": null,
+        "name": null
+      },
+      "tenant_unit": {
+        "id": null
+      }
+    }
+  ],
+  "result_info": {
+    "page": 1,
+    "per_page": 50,
+    "count": 2,
+    "total_count": 4,
+    "total_pages": 2
+  }
+}

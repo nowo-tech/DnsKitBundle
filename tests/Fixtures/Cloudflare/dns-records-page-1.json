@@ -1,0 +1,59 @@
+{
+  "success": true,
+  "errors": [],
+  "messages": [],
+  "result": [
+    {
+      "id": "0ce2281f151c57de0f47ffde2562a9ce",
+      "name": "example.net",
+      "type": "A",
+      "content": "203.0.113.1",
+      "proxiable": false,
+      "proxied": false,
+      "ttl": 1,
+      "settings": {},
+      "meta": {},
+      "comment": null,
+      "tags": [],
+      "created_on": "2014-01-01T05:20:00.12345Z",
+      "modified_on": "2014-01-01T05:20:00.12345Z"
+    },
+    {
+      "id": "508378bd3ca73497f8e0eb293d35b5a5",
+      "name": "example.net",
+      "type": "A",
+      "content": "203.0.113.2",
+      "proxiable": false,
+      "proxied": false,
+      "ttl": 1,
+      "settings": {},
+      "meta": {},
+      "comment": null,
+      "tags": [],
+      "created_on": "2014-01-01T05:20:00.12345Z",
+      "modified_on": "2014-01-01T05:20:00.12345Z"
+    },
+    {
+      "id": "008da615883b813cb1e587a6eb753d60",
+      "name": "example.net",
+      "type": "A",
+      "content": "203.0.113.3",
+      "proxiable": false,
+      "proxied": false,
+      "ttl": 1,
+      "settings": {},
+      "meta": {},
+      "comment": null,
+      "tags": [],
+      "created_on": "2014-01-01T05:20:00.12345Z",
+      "modified_on": "2014-01-01T05:20:00.12345Z"
+    }
+  ],
+  "result_info": {
+    "page": 1,
+    "per_page": 100,
+    "count": 3,
+    "total_count": 4,
+    "total_pages": 2
+  }
+}

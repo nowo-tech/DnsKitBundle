@@ -14,6 +14,42 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- **A snapshot refresh no longer fails (`DNS_009`, phase `records`) on a real Cloudflare account because of one
+  record.** A listed record of a kept type whose values the kit refuses (for example a null MX `.`, a CAA tag other
+  than issue / issuewild / iodef, a TXT longer than the kit keeps) used to turn into a permanent "unexpected answer"
+  for the whole run. Listings are now tolerant: such a record is skipped with a `record_malformed` warning (type and
+  static reason only), a record of a type the kit does not manage (NS, PTR, HTTPS, SVCB, TLSA, URI, LOC, CERT, DS,
+  DNSKEY, NAPTR, SSHFP, SMIMEA, OPENPGPKEY, ...) is skipped and counted (`record_type_unsupported`), a zone object the
+  kit cannot read is skipped (`zone_malformed`), and unknown fields are ignored. Single-object answers (writes,
+  `findZone`, `findRecord`) stay strict.
+- **Warnings on the snapshot** (additive): `SnapshotWarning` (`code`, `count`, `recordType`, `section`, `reason`) on
+  `ZoneSnapshotView::$warnings` (kept inside the zone's `gaps` JSON, no schema change), `RefreshReport::$warnings`,
+  `DnsSnapshotRefreshed::$warnings`, `Page::$warnings` and `ZoneDetails::$warnings`, plus one log line per run with
+  codes and counts only.
+- **TXT content** sent by Cloudflare as several quoted character strings (split at 255 bytes, for example DKIM keys)
+  is joined back instead of being kept with its quotes.
+- **Optional sections degrade instead of failing**: the SSL mode and the registrar expiry answer a `scope_missing`
+  gap and a `section_unavailable` warning (reason `permission`) on a 403 and also on a refusal with an authentication
+  code (9109, 10000), which used to fail the run and could mark the connection invalid. The registrar expiry now
+  reads `GET accounts/{account}/registrar/registrations/{domain}` (the `registrar/domains` route is no longer in the
+  Cloudflare API schema), and so does the registrar probe of the token check.
+- **Tokens whose account list is empty or unreadable** (a user token with only zone-level permissions): the token
+  check no longer reports `account_read` as present for an empty list, no longer fails on an odd `GET accounts`
+  answer, and uses the accounts of the zones it sees for the account-token verification and the registrar probe.
+  Refreshes never depended on accounts (zones are listed without an account filter); this is now covered by tests.
+- **Diagnosable failures**: the `DNS kit refresh failed.` log line carries the exception class, a static reason, the
+  HTTP status, the provider codes and the kit's own (static) message; the stored failure detail gains
+  `exception_class` and `reason` (additive). `DnsProviderResponseException` has a static `reason`
+  (`envelope_invalid`, `body_too_large`, `provider_refused`, `result_invalid`, `unexpected_failure`). Never the
+  token, a body or record content.
+- **The Cloudflare calls can be instrumented**: they go through the documented service `nowo_dns_kit.http_client`
+  (decoratable), or through a client of the host with the optional bootstrap key `providers.cloudflare.http_client`
+  (see CONFIGURATION "HTTP client"). Without it nothing changes.
+- The Cloudflare adapter's "to verify" notes now state what was verified against the Cloudflare API v4 schema and
+  docs, with the sources.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "errors": [],
+  "messages": [],
+  "result": {
+    "auto_renew": true,
+    "created_at": "2025-01-15T10:00:00Z",
+    "domain_name": "example.org",
+    "expires_at": "2027-01-15T10:00:00Z",
+    "locked": true,
+    "privacy_mode": "redaction",
+    "status": "active"
+  }
+}

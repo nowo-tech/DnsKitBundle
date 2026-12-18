@@ -23,12 +23,15 @@ final readonly class ZoneDetails
 
     /**
      * @param array<string, EnrichmentGap> $gaps
+     * @param list<SnapshotWarning> $warnings what the refresh of the zone left out (0.3.1: sections unavailable for
+     *                                        lack of permission, skipped records), kept with the zone's snapshot
      */
     public function __construct(
         public Zone $zone,
         public ?SslMode $sslMode,
         public ?DateTimeImmutable $registrarExpiresOn,
         public array $gaps,
+        public array $warnings = [],
     ) {
     }
 }

@@ -24,6 +24,8 @@ final readonly class RefreshReport
 
     /**
      * Holds the report.
+     *
+     * @param list<SnapshotWarning> $warnings what a good run left out without failing (0.3.1), merged over its zones
      */
     public function __construct(
         public ConnectionId $connection,
@@ -36,6 +38,7 @@ final readonly class RefreshReport
         public int $changed = 0,
         public int $removed = 0,
         public int $durationMs = 0,
+        public array $warnings = [],
     ) {
     }
 
