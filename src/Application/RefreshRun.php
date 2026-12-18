@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DnsKitBundle\Application;
 
 use DateTimeImmutable;
+use Nowo\DnsKitBundle\Domain\Dto\SnapshotWarning;
 use Nowo\DnsKitBundle\Domain\Enum\RefreshPhase;
 use Nowo\DnsKitBundle\Domain\Value\ConnectionId;
 use Nowo\DnsKitBundle\Domain\Value\TenantRef;
@@ -31,6 +32,9 @@ final class RefreshRun
 
     /** Where the run is (the phase a failure reports). */
     public RefreshPhase $phase = RefreshPhase::Token;
+
+    /** @var list<SnapshotWarning> what the run left out without failing (0.3.1) */
+    public array $warnings = [];
 
     /** Calls booked at the last lease extension. */
     public int $extendedAt = 0;

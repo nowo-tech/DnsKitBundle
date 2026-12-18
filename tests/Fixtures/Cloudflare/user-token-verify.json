@@ -1,0 +1,11 @@
+{
+  "success": true,
+  "errors": [],
+  "messages": [],
+  "result": {
+    "id": "ed17574386854bf78a67040be0a770b0",
+    "status": "active",
+    "not_before": null,
+    "expires_on": null
+  }
+}

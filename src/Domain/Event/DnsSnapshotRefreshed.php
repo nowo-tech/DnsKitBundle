@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DnsKitBundle\Domain\Event;
 
 use DateTimeImmutable;
+use Nowo\DnsKitBundle\Domain\Dto\SnapshotWarning;
 use Nowo\DnsKitBundle\Domain\Enum\DnsAction;
 use Nowo\DnsKitBundle\Domain\Value\ActorRef;
 use Nowo\DnsKitBundle\Domain\Value\ConnectionId;
@@ -24,6 +25,8 @@ final readonly class DnsSnapshotRefreshed implements DnsEvent
 
     /**
      * Holds the event.
+     *
+     * @param list<SnapshotWarning> $warnings what the run left out without failing (0.3.1; codes, types and counts)
      */
     public function __construct(
         public TenantRef $tenant,
@@ -36,6 +39,7 @@ final readonly class DnsSnapshotRefreshed implements DnsEvent
         public int $changed,
         public int $removed,
         public int $durationMs,
+        public array $warnings = [],
     ) {
     }
 

@@ -130,6 +130,9 @@ final class ServiceDefinitions
     /** Service and parameter prefix. */
     public const P = 'nowo_dns_kit.';
 
+    /** The HTTP client service the Cloudflare adapter sends through (0.3.1: documented, decoratable). */
+    public const HTTP_CLIENT = 'nowo_dns_kit.http_client';
+
     /** Tag of the provider adapters. */
     public const PROVIDER_TAG = 'nowo_dns_kit.provider';
 
@@ -170,7 +173,7 @@ final class ServiceDefinitions
      */
     public static function register(ContainerBuilder $container, array $config): void
     {
-        /** @var array{snapshot: array{enabled: bool}, refresh: array{queue: string, scheduler: array{enabled: bool, cron: string}}, ui: array{enabled: bool, path_prefix: string, layout: ?string}, security: array{allow_unauthenticated: bool}, doctrine: array{entity_manager: ?string, table_prefix: string, mapping: string}, providers: array{cloudflare: array{enabled: bool}}, gate: ?string, tenant_resolver: ?string, actor_resolver: ?string, settings_provider: ?string, instance_settings: array{enabled: bool}, audit: array{fail_mode: mixed, sink: ?string, auditkit: bool, log_level: string}, secrets: array{box: ?string, keys: mixed, current_key_id: ?string, doctrine_encrypt: array{profile: ?string, key_id: string, allow_custom: bool, previous: array<string, ?string>}}, outbound: array<string, mixed>, limits: array{max_connections_per_tenant: mixed}, zone_delete: array{require_no_records: mixed}, security: array{access_roles: list<string>, access_checker: ?string, allow_unauthenticated: bool, dashboard_roles: list<string>, manage_roles: list<string>, settings_roles: list<string>}} $config */
+        /** @var array{snapshot: array{enabled: bool}, refresh: array{queue: string, scheduler: array{enabled: bool, cron: string}}, ui: array{enabled: bool, path_prefix: string, layout: ?string}, security: array{allow_unauthenticated: bool}, doctrine: array{entity_manager: ?string, table_prefix: string, mapping: string}, providers: array{cloudflare: array{enabled: bool, http_client: ?string}}, gate: ?string, tenant_resolver: ?string, actor_resolver: ?string, settings_provider: ?string, instance_settings: array{enabled: bool}, audit: array{fail_mode: mixed, sink: ?string, auditkit: bool, log_level: string}, secrets: array{box: ?string, keys: mixed, current_key_id: ?string, doctrine_encrypt: array{profile: ?string, key_id: string, allow_custom: bool, previous: array<string, ?string>}}, outbound: array<string, mixed>, limits: array{max_connections_per_tenant: mixed}, zone_delete: array{require_no_records: mixed}, security: array{access_roles: list<string>, access_checker: ?string, allow_unauthenticated: bool, dashboard_roles: list<string>, manage_roles: list<string>, settings_roles: list<string>}} $config */
         $logger = new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE);
         $clock  = new Reference('clock');
 
@@ -186,7 +189,7 @@ final class ServiceDefinitions
         self::secrets($container, $config['secrets']);
         self::ports($container, $config, $logger);
         $backoff = $config['outbound']['backoff'] ?? 'auto';
-        self::cloudflare($container, $config['providers']['cloudflare']['enabled'], $clock, match ($backoff) {
+        self::cloudflare($container, $config['providers']['cloudflare']['enabled'], $config['providers']['cloudflare']['http_client'] ?? null, $clock, match ($backoff) {
             'always' => true,
             'never'  => false,
             default  => null,
@@ -346,18 +349,24 @@ final class ServiceDefinitions
     }
 
     /**
-     * The Cloudflare adapter: its own HTTP client (no logger, not traced by the profiler), OutboundUrlGuard with
-     * private addresses never allowed, and the constant base URL.
+     * The Cloudflare adapter: the HTTP client service {@see self::HTTP_CLIENT} (by default its own client, no logger,
+     * not traced by the profiler; 0.3.1: an alias of `providers.cloudflare.http_client` when set, and decoratable
+     * either way, so a host can log or trace the calls), OutboundUrlGuard with private addresses never allowed, and
+     * the constant base URL.
      */
-    private static function cloudflare(ContainerBuilder $container, bool $enabled, Reference $clock, ?bool $canWait): void
+    private static function cloudflare(ContainerBuilder $container, bool $enabled, ?string $httpClient, Reference $clock, ?bool $canWait): void
     {
         $p = self::P;
-        $container->setDefinition($p . 'http_client', (new Definition('Symfony\Contracts\HttpClient\HttpClientInterface'))->setFactory([HttpClient::class, 'create'])->setArguments([[]]));
+        if ($httpClient !== null && $httpClient !== '') {
+            $container->setAlias(self::HTTP_CLIENT, $httpClient);
+        } else {
+            $container->setDefinition(self::HTTP_CLIENT, (new Definition('Symfony\Contracts\HttpClient\HttpClientInterface'))->setFactory([HttpClient::class, 'create'])->setArguments([[]]));
+        }
         $container->setDefinition($p . 'dns_lookup', new Definition(HostnameDnsLookup::class));
         $container->setDefinition($p . 'outbound_guard', new Definition(OutboundUrlGuard::class, [false, true, new Reference($p . 'dns_lookup')]));
         $container->setDefinition(Backoff::class, new Definition(Backoff::class, [$canWait, $clock]));
         $container->setDefinition(CloudflareClient::class, new Definition(CloudflareClient::class, [
-            new Reference($p . 'http_client'),
+            new Reference(self::HTTP_CLIENT),
             new Reference($p . 'outbound_guard'),
             new Reference(DnsKitSettingsProviderInterface::class),
             new Reference(Backoff::class),

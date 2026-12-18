@@ -10,6 +10,7 @@ use Nowo\DnsKitBundle\Bridge\DoctrineEncrypt\DoctrineEncryptDnsSecretBox;
 use Nowo\DnsKitBundle\Bridge\InstanceSettings\DnsKitSettingsSection;
 use Nowo\DnsKitBundle\Domain\Port\DnsSecretBoxInterface;
 use Nowo\DnsKitBundle\Infrastructure\Cloudflare\Backoff;
+use Nowo\DnsKitBundle\Infrastructure\Cloudflare\CloudflareClient;
 use Nowo\DnsKitBundle\Infrastructure\Secret\SodiumDnsSecretBox;
 use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
 use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\ServiceDefinitions;
@@ -24,6 +25,7 @@ use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * The composition root without a kernel: the configuration tree's rules, the box choices, the Instance Settings
@@ -45,6 +47,28 @@ final class ServiceDefinitionsTest extends TestCase
         self::assertSame('app.box', (string) $container->getAlias(DnsSecretBoxInterface::class));
         self::assertFalse($container->hasDefinition('Nowo\DnsKitBundle\Infrastructure\Cloudflare\CloudflareDnsProvider'));
         self::assertFalse($container->hasDefinition(DnsKitSettingsSection::class));
+    }
+
+    /**
+     * 0.3.1: the adapter sends through `nowo_dns_kit.http_client`, its own client by default or an alias of
+     * `providers.cloudflare.http_client`, so a host can decorate or replace it (third-party call logs).
+     */
+    #[Test]
+    public function theHttpClientServiceCanBeReplaced(): void
+    {
+        $container = new ContainerBuilder();
+        ServiceDefinitions::register($container, $this->config([]));
+        self::assertTrue($container->hasDefinition(ServiceDefinitions::HTTP_CLIENT));
+        $argument = $container->getDefinition(CloudflareClient::class)->getArgument(0);
+        self::assertInstanceOf(Reference::class, $argument);
+        self::assertSame(ServiceDefinitions::HTTP_CLIENT, (string) $argument);
+
+        $container = new ContainerBuilder();
+        ServiceDefinitions::register($container, $this->config(['providers' => ['cloudflare' => ['http_client' => 'app.logged_http_client']]]));
+        self::assertSame('app.logged_http_client', (string) $container->getAlias(ServiceDefinitions::HTTP_CLIENT));
+        $argument = $container->getDefinition(CloudflareClient::class)->getArgument(0);
+        self::assertInstanceOf(Reference::class, $argument);
+        self::assertSame(ServiceDefinitions::HTTP_CLIENT, (string) $argument);
     }
 
     /**

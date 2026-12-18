@@ -161,6 +161,7 @@ final readonly class DnsKitSettings
             new SettingDefinition('secrets.doctrine_encrypt', SettingDefinition::OTHER, null, false, true, description: 'DoctrineEncrypt bridge profile and key ids (bootstrap).'),
             new SettingDefinition('doctrine', SettingDefinition::OTHER, null, false, true, description: 'Entity manager, table prefix and mapping kind (bootstrap).'),
             new SettingDefinition('providers.cloudflare.enabled', SettingDefinition::BOOL, true, false, true, description: 'Registers the Cloudflare adapter (bootstrap).'),
+            new SettingDefinition('providers.cloudflare.http_client', SettingDefinition::OTHER, null, false, true, description: 'Service id of the HTTP client the Cloudflare adapter sends through (0.3.1; bootstrap; null: its own client nowo_dns_kit.http_client).'),
             new SettingDefinition('security', SettingDefinition::OTHER, null, false, true, description: 'Role lists of the default access checker (REQ-UI-002; bootstrap).'),
             new SettingDefinition('audit.sink', SettingDefinition::OTHER, null, false, true, description: 'Service id of a DnsAuditSinkInterface (bootstrap).'),
             new SettingDefinition('audit.auditkit', SettingDefinition::BOOL, true, false, true, description: 'Use the AuditKit bridge when AuditKit is installed (bootstrap).'),

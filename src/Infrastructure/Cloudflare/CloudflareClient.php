@@ -151,7 +151,7 @@ final readonly class CloudflareClient
                 if (strlen($body) > $settings->maxResponseBytes) {
                     $response->cancel();
 
-                    throw new DnsProviderResponseException([], $status);
+                    throw new DnsProviderResponseException([], $status, DnsProviderResponseException::BODY_TOO_LARGE);
                 }
             }
             $retryAfter = $response->getHeaders(false)['retry-after'][0] ?? null;
@@ -167,10 +167,10 @@ final readonly class CloudflareClient
         try {
             $data = json_decode($body, true, self::DEPTH, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
-            throw $status >= 400 ? CloudflareErrorMapper::map($status, [], $retry) : new DnsProviderResponseException([], $status);
+            throw $status >= 400 ? CloudflareErrorMapper::map($status, [], $retry) : new DnsProviderResponseException([], $status, DnsProviderResponseException::ENVELOPE_INVALID);
         }
         if (!is_array($data)) {
-            throw $status >= 400 ? CloudflareErrorMapper::map($status, [], $retry) : new DnsProviderResponseException([], $status);
+            throw $status >= 400 ? CloudflareErrorMapper::map($status, [], $retry) : new DnsProviderResponseException([], $status, DnsProviderResponseException::ENVELOPE_INVALID);
         }
         $codes = $this->codes($data['errors'] ?? null);
         if ($status < 200 || $status >= 300 || ($data['success'] ?? null) !== true) {

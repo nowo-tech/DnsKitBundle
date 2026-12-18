@@ -232,7 +232,12 @@ $records->delete($context, $connectionId, $zone->providerZoneId, $recordId, $rec
 - **What a run does**: takes the connection's lease (another run is skipped), fetches zones, enrichments and records
   paced at `outbound.max_requests_per_second`, applies them zone by zone, sweeps what disappeared (records deleted,
   zones kept as tombstones for `snapshot.tombstone_days`) and records the result; a failure keeps the snapshot and
-  stores the code, time and phase (`RefreshStateView`).
+  stores the code, time and phase (`RefreshStateView`; 0.3.1: also the exception class and a static reason).
+- **What a run skips** (0.3.1): records of types the kit does not manage, objects it cannot read and optional
+  sections the token may not read never fail the run; they are counted in `SnapshotWarning`s on each zone
+  (`ZoneSnapshotView::$warnings`), on `RefreshReport::$warnings` and on the `DnsSnapshotRefreshed` event, for
+  example "skipped 3 records of type NS" (`record_type_unsupported`, `recordType: 'NS'`, `count: 3`). See
+  [CLOUDFLARE.md](CLOUDFLARE.md#what-a-refresh-reads-and-skips-031).
 - **After a write**: the write updates the snapshot in its own unit and requests a debounced follow-up refresh (not
   for a connection being removed: no row is written for it).
 - **Removing a connection** (snapshot on) only marks it `removing` (it is gone everywhere at once) and hands the

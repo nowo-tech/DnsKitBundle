@@ -93,7 +93,8 @@ final class CloudflareProviderTest extends TestCase
             self::fail('rate limited');
         } catch (DnsRateLimitedException) {
         }
-        $this->api->queue($this->okResponse(['id' => 'x', 'status' => 'active']), $this->okResponse([], ['page' => 1, 'total_pages' => 1]), FakeCloudflareApi::error(400, 1));
+        // An empty account list: the zones stand in for the accounts (none here), the zone probe is refused (Unknown).
+        $this->api->queue($this->okResponse(['id' => 'x', 'status' => 'active']), $this->okResponse([], ['page' => 1, 'total_pages' => 1]), $this->okResponse([]), FakeCloudflareApi::error(400, 1));
         self::assertSame(ScopeState::Unknown, $this->provider->verifyToken(new DnsApiToken('probe_token_0123456789abcdefg'))->scope(DnsScope::ZoneRead));
         $this->api->queue($this->okResponse('not an object'));
         try {

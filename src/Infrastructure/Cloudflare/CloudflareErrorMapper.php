@@ -18,9 +18,12 @@ use function array_intersect;
 use function in_array;
 
 /**
- * Maps a Cloudflare refusal to a kit failure by HTTP status and numeric error codes (contract section 7.2). Every
- * code here is **to verify against the Cloudflare docs**; anything unmapped is a permanent "unexpected answer" that
- * keeps the codes only. Cloudflare's `message` strings are never read (they can echo input).
+ * Maps a Cloudflare refusal to a kit failure by HTTP status and numeric error codes (contract section 7.2). The
+ * Cloudflare API v4 schema (https://github.com/cloudflare/api-schemas) shows 7003 ("No route for the URI") and 10000
+ * (a registrar domain not found, and the usual "Authentication error"); the other codes stay **to verify**. The
+ * status wins over the codes (a 403 is a missing scope whatever its code), and callers of optional calls treat an
+ * authentication code as a missing permission. Anything unmapped is a permanent "unexpected answer" (reason
+ * `provider_refused`) that keeps the codes only. Cloudflare's `message` strings are never read (they can echo input).
  *
  * @internal
  */
@@ -54,7 +57,7 @@ final class CloudflareErrorMapper
             self::any($codes, self::ZONE_EXISTS), self::any($codes, self::RECORD_EXISTS) => new DnsAlreadyExistsException(),
             self::any($codes, self::AUTHENTICATION)                                      => new DnsAuthenticationException(),
             in_array($status, [400, 409, 422], true)                                     => new DnsValidationException('provider_refused', $codes),
-            default                                                                      => new DnsProviderResponseException($codes, $status),
+            default                                                                      => new DnsProviderResponseException($codes, $status, DnsProviderResponseException::PROVIDER_REFUSED),
         };
     }
 

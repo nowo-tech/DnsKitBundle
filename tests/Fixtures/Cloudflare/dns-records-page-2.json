@@ -1,0 +1,29 @@
+{
+  "success": true,
+  "errors": [],
+  "messages": [],
+  "result": [
+    {
+      "id": "66c64a9fb65fef9542fe5ee8822bf78f",
+      "name": "www.example.net",
+      "type": "CNAME",
+      "content": "example.net",
+      "proxiable": false,
+      "proxied": false,
+      "ttl": 1,
+      "settings": {},
+      "meta": {},
+      "comment": null,
+      "tags": [],
+      "created_on": "2014-01-01T05:20:00.12345Z",
+      "modified_on": "2014-01-01T05:20:00.12345Z"
+    }
+  ],
+  "result_info": {
+    "page": 2,
+    "per_page": 100,
+    "count": 1,
+    "total_count": 4,
+    "total_pages": 2
+  }
+}

@@ -9,7 +9,10 @@ use Nowo\DnsKitBundle\Domain\Dto\DnsCommandContext;
 use Nowo\DnsKitBundle\Domain\Dto\DnsRecord;
 use Nowo\DnsKitBundle\Domain\Dto\RefreshReport;
 use Nowo\DnsKitBundle\Domain\Dto\RefreshStateView;
+use Nowo\DnsKitBundle\Domain\Dto\SnapshotWarning;
 use Nowo\DnsKitBundle\Domain\Dto\Zone;
+use Nowo\DnsKitBundle\Domain\Dto\ZoneDetails;
+use Nowo\DnsKitBundle\Domain\Dto\ZoneSnapshotView;
 use Nowo\DnsKitBundle\Domain\Enum\ConnectionStatus;
 use Nowo\DnsKitBundle\Domain\Enum\DnsPermission;
 use Nowo\DnsKitBundle\Domain\Enum\RefreshOutcome;
@@ -47,7 +50,9 @@ use SensitiveParameter;
 use Throwable;
 
 use function array_chunk;
+use function array_map;
 use function count;
+use function in_array;
 use function max;
 
 /**
@@ -68,6 +73,10 @@ use function max;
  * 5. **Finish** (status ok, counts) or **fail** (status failed, `DNS_0xx` code, time, detail; the snapshot keeps the
  *    last good data plus the chunks already applied; a 401 marks the connection invalid), then the event (and, for a
  *    failure, the audit entry). A request made while the run was going on is sent again at the end.
+ *
+ * What a listing skipped without failing (0.3.1: records of types the kit does not manage, objects it cannot read,
+ * optional sections the token may not read) is kept with each zone ({@see ZoneSnapshotView::$warnings}), merged into
+ * the report and the event, and logged with codes, types and counts only.
  *
  * Stateless (worker mode): each run builds its own pacer and counters; the token lives in a local variable.
  */
@@ -317,7 +326,7 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
 
             return $report;
         } catch (Throwable $e) {
-            $this->failed($context, $record, $run, new DnsProviderResponseException());
+            $this->failed($context, $record, $run, new DnsProviderResponseException([], 0, DnsProviderResponseException::UNEXPECTED), $e);
             $this->resendIfRequested($tenant, $id, $started);
 
             throw $e;
@@ -325,10 +334,29 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
 
         $now      = $this->clock->now();
         $duration = max(0, (int) (((float) $now->format('U.u') - (float) $started->format('U.u')) * 1000));
-        $this->events->publish(new DnsSnapshotRefreshed($tenant, $context->actor, $id, $now, count($zones), $run->records, $run->added, $run->changed, $run->removed, $duration));
+        $this->logWarnings($id, $run->warnings);
+        $this->events->publish(new DnsSnapshotRefreshed($tenant, $context->actor, $id, $now, count($zones), $run->records, $run->added, $run->changed, $run->removed, $duration, $run->warnings));
         $this->resendIfRequested($tenant, $id, $started);
 
-        return new RefreshReport($id, RefreshOutcome::Refreshed, null, null, count($zones), $run->records, $run->added, $run->changed, $run->removed, $duration);
+        return new RefreshReport($id, RefreshOutcome::Refreshed, null, null, count($zones), $run->records, $run->added, $run->changed, $run->removed, $duration, $run->warnings);
+    }
+
+    /**
+     * Logs what a good run skipped (codes, types, sections, reasons and counts only): a warning when an object could
+     * not be read, else a notice.
+     *
+     * @param list<SnapshotWarning> $warnings
+     */
+    private function logWarnings(ConnectionId $connection, array $warnings): void
+    {
+        if ($warnings === []) {
+            return;
+        }
+        $malformed = false;
+        foreach ($warnings as $warning) {
+            $malformed = $malformed || in_array($warning->code, [SnapshotWarning::RECORD_MALFORMED, SnapshotWarning::ZONE_MALFORMED], true);
+        }
+        $this->logger?->log($malformed ? 'warning' : 'notice', 'DNS kit refresh skipped provider objects.', ['connection' => $connection->value, 'warnings' => array_map(static fn (SnapshotWarning $w): array => $w->toArray(), $warnings)]);
     }
 
     /**
@@ -348,6 +376,7 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
             foreach ($page->items as $zone) {
                 $zones[] = $zone;
             }
+            $run->warnings = SnapshotWarning::merge($run->warnings, $page->warnings);
             if (count($zones) > $settings->maxZonesPerConnection) {
                 throw new DnsLimitExceededException();
             }
@@ -372,6 +401,7 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
         $details    = $provider->zoneDetails($token, $zone);
         $run->phase = RefreshPhase::Records;
         $records    = [];
+        $warnings   = $details->warnings;
         $cursor     = null;
         do {
             $this->call($run, 1);
@@ -379,11 +409,14 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
             foreach ($page->items as $item) {
                 $records[] = $item;
             }
+            $warnings = SnapshotWarning::merge($warnings, $page->warnings);
             if (count($records) > $settings->maxRecordsPerZone) {
                 throw new DnsLimitExceededException();
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
+        $details       = new ZoneDetails($details->zone, $details->sslMode, $details->registrarExpiresOn, $details->gaps, $warnings);
+        $run->warnings = SnapshotWarning::merge($run->warnings, $warnings);
 
         $run->phase = RefreshPhase::Apply;
         $applied    = $this->unit($run, fn (): ?array => $this->snapshot->applyZone($tenant, $run->connection, $details, $run->generation, $run->fetchStartedAt, $this->clock->now()));
@@ -472,14 +505,17 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
     }
 
     /**
-     * Records a failed run, marks a refused token invalid, publishes the failure (event and audit entry).
+     * Records a failed run, marks a refused token invalid, publishes the failure (event and audit entry). The log line
+     * and the detail carry the exception class and a static reason (0.3.1); the log line also the kit's own message
+     * (static texts). An exception that is not the kit's (`$cause`) gives its class only, never its message.
      */
-    private function failed(DnsCommandContext $context, ConnectionRecord $record, RefreshRun $run, DnsKitException|ConcurrencyConflict $failure): RefreshReport
+    private function failed(DnsCommandContext $context, ConnectionRecord $record, RefreshRun $run, DnsKitException|ConcurrencyConflict $failure, ?Throwable $cause = null): RefreshReport
     {
         $phase  = $run->phase;
         $tenant = $context->tenant;
         $code   = $failure instanceof DnsKitException ? $failure->errorCode() : ($failure->committed ? 'CONFLICT_002' : 'CONFLICT_001');
-        $detail = ['phase' => $phase->value] + $this->detail($failure);
+        $class  = ($cause ?? $failure)::class;
+        $detail = ['phase' => $phase->value] + $this->detail($failure) + ['exception_class' => $class];
         $now    = $this->clock->now();
 
         try {
@@ -496,7 +532,16 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
             $this->logger?->warning('DNS kit could not record a failed refresh (lock conflict).', ['connection' => $record->id->value, 'error_code' => $code]);
         }
         $transient = $failure instanceof ConcurrencyConflict || $failure->isTransient();
-        $this->logger?->warning('DNS kit refresh failed.', ['connection' => $record->id->value, 'error_code' => $code, 'phase' => $phase->value]);
+        $this->logger?->warning('DNS kit refresh failed.', [
+            'connection'      => $record->id->value,
+            'error_code'      => $code,
+            'phase'           => $phase->value,
+            'exception_class' => $class,
+            'reason'          => $detail['reason'] ?? null,
+            'http_status'     => $detail['http_status'] ?? null,
+            'provider_codes'  => $detail['provider_codes'] ?? null,
+            'message'         => !$cause instanceof Throwable && $failure instanceof DnsKitException ? $failure->getMessage() : null,
+        ]);
 
         try {
             $this->writes->publish(new DnsSnapshotRefreshFailed($tenant, $context->actor, $record->id, $now, $code, $phase, $transient));
@@ -531,7 +576,7 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
     private function detail(DnsKitException|ConcurrencyConflict $failure): array
     {
         return match (true) {
-            $failure instanceof DnsProviderResponseException    => ['http_status' => $failure->status, 'provider_codes' => $failure->providerCodes],
+            $failure instanceof DnsProviderResponseException    => ['http_status' => $failure->status, 'provider_codes' => $failure->providerCodes, 'reason' => $failure->reason],
             $failure instanceof DnsProviderUnavailableException => ['http_status' => $failure->status, 'reason' => $failure->reason],
             $failure instanceof DnsValidationException          => ['reason' => $failure->reason, 'provider_codes' => $failure->providerCodes],
             default                                             => [],
