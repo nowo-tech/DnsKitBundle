@@ -38,6 +38,7 @@ use Nowo\DnsKitBundle\Domain\Value\TenantRef;
 use Nowo\DnsKitBundle\Domain\Value\ZoneName;
 use Nowo\DnsKitBundle\Domain\Value\ZoneSnapshotId;
 
+use function array_is_list;
 use function array_map;
 use function array_values;
 use function count;
@@ -47,6 +48,7 @@ use function is_array;
 use function is_bool;
 use function is_int;
 use function is_string;
+use function ksort;
 use function mb_substr;
 use function preg_match;
 use function str_replace;
@@ -709,11 +711,33 @@ final readonly class DbalSnapshotStore implements DnsSnapshotStoreInterface
             return (string) DbalValues::int($value);
         }
         if (is_string($value) && is_string($like) && ($like === '' || $like[0] === '[' || $like[0] === '{')) {
-            return DbalValues::json(DbalValues::readJson($value));
+            return DbalValues::json(self::canonical(DbalValues::readJson($value)));
         }
         $text = is_string($value) ? $value : (is_int($value) ? (string) $value : '');
 
         return DbalValues::readInstant($text) instanceof DateTimeImmutable ? DbalValues::instant(DbalValues::readInstant($text)) ?? $text : $text;
+    }
+
+    /**
+     * A decoded JSON value with the keys of every object sorted (lists keep their order), so a database that stores
+     * JSON with its own key order (MySQL) compares equal to the text the kit wrote.
+     *
+     * @param array<array-key, mixed> $value
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function canonical(array $value): array
+    {
+        foreach ($value as $key => $item) {
+            if (is_array($item)) {
+                $value[$key] = self::canonical($item);
+            }
+        }
+        if (!array_is_list($value)) {
+            ksort($value);
+        }
+
+        return $value;
     }
 
     /**
