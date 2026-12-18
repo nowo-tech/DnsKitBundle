@@ -62,6 +62,7 @@ translation catalogues; `src/Testing` ships with the package and counts as produ
 | `src/Domain/Dto/RefreshReport.php` | Snapshot and refresh | FR-SNAP-002 |
 | `src/Domain/Dto/RefreshStateView.php` | Snapshot and refresh | FR-SNAP-002 |
 | `src/Domain/Dto/SnapshotPage.php` | Snapshot and refresh | FR-SNAP-004 |
+| `src/Domain/Dto/SnapshotWarning.php` | Snapshot and refresh | FR-SNAP-002 |
 | `src/Domain/Dto/TokenCheck.php` | Cloudflare adapter | FR-CF-002 |
 | `src/Domain/Dto/Zone.php` | Zones, records and writes | FR-ZONE-001 |
 | `src/Domain/Dto/ZoneDeletion.php` | Zones, records and writes | FR-ZONE-001 |
