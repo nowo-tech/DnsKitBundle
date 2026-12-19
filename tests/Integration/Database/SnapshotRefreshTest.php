@@ -31,8 +31,10 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
+use function array_filter;
 use function array_keys;
 use function array_map;
+use function array_values;
 use function count;
 use function json_encode;
 
@@ -97,6 +99,15 @@ final class SnapshotRefreshTest extends TestCase
         $again = $this->h->refresher->refreshNow(Harness::system(), $this->conn);
         self::assertSame([0, 0, 0], [$again->added, $again->changed, $again->removed], 'an unchanged provider changes nothing');
         self::assertSame(1, $this->h->reader->zones(Harness::ctx())->items[0]->version);
+    }
+
+    #[Test]
+    public function aTxtRecordHoldingNestedJsonComparesEqualOnTheNextRun(): void
+    {
+        $this->h->api->addRecord($this->zone1, ['type' => 'TXT', 'name' => 'json.example.com', 'content' => '{"b":{"d":1,"c":2},"a":[1]}']);
+        self::assertSame(6, $this->h->refresher->refreshNow(Harness::ctx(), $this->conn)->added);
+        $again = $this->h->refresher->refreshNow(Harness::system(), $this->conn);
+        self::assertSame([0, 0, 0], [$again->added, $again->changed, $again->removed]);
     }
 
     #[Test]
@@ -370,8 +381,9 @@ final class SnapshotRefreshTest extends TestCase
         self::assertTrue($this->h->logger->has('DNS kit could not record a failed refresh (lock conflict).'));
 
         $this->h->clock->sleep(400);
+        // ZMY-I2 (0.3.2): an anonymous exception class is stored and logged without its NUL byte and file path.
         $this->h->sleeper->onSleep = static function (): never {
-            throw new RuntimeException('boom');
+            throw new class('boom') extends RuntimeException {};
         };
         try {
             $this->h->refresher->refreshNow(Harness::ctx(), $this->conn);
@@ -379,7 +391,10 @@ final class SnapshotRefreshTest extends TestCase
         } catch (RuntimeException $e) {
             self::assertSame('boom', $e->getMessage());
         }
-        self::assertSame('DNS_009', $this->h->snapshot->state(new TenantRef('acme'), $this->conn)?->lastErrorCode);
+        $state = $this->h->snapshot->state(new TenantRef('acme'), $this->conn);
+        self::assertSame(['DNS_009', 'RuntimeException@anonymous'], [$state?->lastErrorCode, $state?->lastErrorDetail['exception_class'] ?? null]);
+        $failedLog = array_values(array_filter($this->h->logger->records, static fn (array $r): bool => $r['message'] === 'DNS kit refresh failed.'));
+        self::assertSame('RuntimeException@anonymous', $failedLog[count($failedLog) - 1]['context']['exception_class'] ?? null);
 
         $this->h->sleeper->onSleep = null;
         $this->h->audit->fail      = true;

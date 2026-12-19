@@ -91,7 +91,15 @@ permissions, answers an empty list) the kit uses the accounts of the zones it se
 The warnings (`SnapshotWarning`: `code`, `count`, `recordType`, `section`, `reason`; never content or names) are kept
 with each zone (`ZoneSnapshotView::$warnings`), merged into `RefreshReport::$warnings` and
 `DnsSnapshotRefreshed::$warnings`, and logged (`DNS kit refresh skipped provider objects.`, codes and counts only).
-A failed run logs and stores the exception class and the static reason next to the code and phase.
+A failed run logs and stores the exception class (0.3.2: an anonymous class without its file path) and the static
+reason next to the code and phase.
+
+**Skipped objects are not shown (ZMY-I4).** A zone or a record the run skips is not in the local mirror: a zone that
+was stored before is soft-deleted like a zone that is gone (and comes back on the first run that reads it cleanly), a
+record that was stored before is removed. Pages and readers therefore show fewer zones or records than the Cloudflare
+dashboard; the warning on the zone (or on the run, for a skipped zone) says how many and why. Writes are not affected:
+they go to Cloudflare and stay strict. A change only in the skipped counts does not count as a zone change (0.3.2:
+no version bump, the warnings are still updated).
 
 ## Error codes
 

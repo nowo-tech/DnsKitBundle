@@ -257,9 +257,62 @@ traced by the profiler). A host that wants the calls in its own logs or third-pa
 
 Either way the kit still sets every request option itself: the constant base URL, the address pinned by
 OutboundUrlGuard (private networks refused), `max_redirects: 0`, TLS verification, the timeouts from the settings and the
-streamed body cap. The token travels in the `Authorization` header: a logging decorator or call log **must redact
-that header** (and should not store response bodies, which hold record content). The optional key is additive: with
-no change the kit behaves as in 0.3.0.
+streamed body cap. The optional key is additive: with no change the kit behaves as in 0.3.0.
+
+### What a host client can still do (0.3.2)
+
+The token travels in the `Authorization: Bearer` header of every call, and request and response bodies hold zone
+and record content. The kit cannot control these parts of a host client:
+
+- **Tracing and logging (ZMY-L1).** Do not point `providers.cloudflare.http_client` at the framework client
+  `http_client`, and do not use any client the profiler traces:
+  - in debug, the profiler wraps every framework client (`http_client` and the scoped clients) in a
+    `TraceableHttpClient`, which stores each request's options, headers included, in the profiler data;
+  - a logging decorator of the framework client (yours or a package's) wraps the kit's calls too, and whatever
+    it logs of the headers or bodies lands in your logs.
+
+  To see the calls in your logs, keep the kit's own client and **decorate `nowo_dns_kit.http_client`** with a
+  decorator that replaces the `Authorization` header with a fixed mask and stores no bodies:
+
+  ```php
+  #[AsDecorator('nowo_dns_kit.http_client')]
+  final class RedactingDnsHttpClient implements HttpClientInterface
+  {
+      use DecoratorTrait; // Symfony\Component\HttpClient\DecoratorTrait
+
+      public function __construct(HttpClientInterface $client, private LoggerInterface $logger)
+      {
+          $this->client = $client;
+      }
+
+      public function request(string $method, string $url, array $options = []): ResponseInterface
+      {
+          // Method and URL only: never $options['headers'] (the token) and never $options['body'] (record content).
+          $this->logger->info('DNS kit call {method} {url}', ['method' => $method, 'url' => $url]);
+
+          return $this->client->request($method, $url, $options);
+      }
+  }
+  ```
+
+  The decorator keeps no per-request state (worker mode). A decorator that records calls for later
+  display must store a redacted copy of the headers.
+- **Retries (ZMY-L2).** Do not set `retry_failed` on the client you configure. A `RetryableHttpClient` repeats a
+  request on 429, 5xx and transport errors for every method by default, `POST` included, so a zone or a record can
+  be created twice, and its retries come on top of the kit's own backoff (`outbound.retries`). The kit already
+  retries what is safe to retry.
+- **Proxy (ZMY-I1).** A client with a default `proxy` sends the calls through that proxy: the address pinned by
+  OutboundUrlGuard no longer decides which peer the connection reaches, and a TLS-inspecting proxy sees the token in
+  clear. Every Symfony client, the kit's own included, also takes a proxy from the `https_proxy` / `HTTPS_PROXY` /
+  `all_proxy` environment variables unless `no_proxy` covers `api.cloudflare.com`. The host is the constant
+  Cloudflare API name, so a proxy cannot change the target. Use a proxy only if you trust it with the token.
+
+**Build-time warnings.** At container build the kit follows `nowo_dns_kit.http_client` through aliases, decorators
+and the clients they wrap, and writes a warning to the container's compiler log when the chain is or wraps the
+framework client `http_client`, holds a `TraceableHttpClient`, or holds a `RetryableHttpClient`. In debug the kernel
+writes that log to `<build dir>/<container class>Compiler.log`, and the profiler's log panel lists it under the
+container compilation logs. The warnings never fail the build and change no service. The kit's own client,
+undecorated, gives none.
 
 ## Timeouts
 
