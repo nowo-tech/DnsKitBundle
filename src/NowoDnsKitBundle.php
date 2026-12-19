@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DnsKitBundle;
 
 use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\DnsKitPass;
+use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\HttpClientCheckPass;
 use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\TwigPathsPass;
 use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
 use Nowo\DnsKitBundle\Infrastructure\Symfony\DependencyInjection\ServiceDefinitions;
@@ -56,13 +57,16 @@ final class NowoDnsKitBundle extends AbstractBundle
     }
 
     /**
-     * Adds the kit's pass (AuditKit sink, refresh queue and guard checker choices).
+     * Adds the kit's passes (AuditKit sink, refresh queue and guard checker choices; Twig paths; 0.3.2: HTTP client
+     * warnings).
      */
     public function build(ContainerBuilder $container): void
     {
         parent::build($container);
         $container->addCompilerPass(new DnsKitPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, 10);
         $container->addCompilerPass(new TwigPathsPass());
+        // 0.3.2 (ZMY-L1 / ZMY-L2): after every other pass of this phase, so the framework's tracing decorators exist.
+        $container->addCompilerPass(new HttpClientCheckPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -1000);
     }
 
     /**

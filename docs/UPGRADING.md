@@ -2,10 +2,25 @@
 
 ## Table of contents
 
+- [To 0.3.2](#to-032)
 - [To 0.3.0](#to-030)
 - [To 0.2.1](#to-021)
 - [To 0.2.0](#to-020)
 - [To 0.1.0](#to-010)
+
+## To 0.3.2
+
+No configuration key, table or interface method changes.
+
+1. `composer update nowo-tech/dns-kit-bundle`.
+2. **If you set `providers.cloudflare.http_client`**, read CONFIGURATION "HTTP client": do not point it at the
+   framework client `http_client`, at a client the profiler traces, or at a client with `retry_failed`. The build now
+   writes a warning to the container's compiler log for those (it never fails). To log the calls, remove the key and
+   decorate `nowo_dns_kit.http_client` with a decorator that redacts the `Authorization` header and stores no body.
+3. A zone whose only change is the number of skipped records no longer gets a new version. Code that reacted to
+   such a version bump reads `ZoneSnapshotView::$warnings` instead.
+4. `exception_class` in log lines and in the stored failure detail no longer carries the file path of an anonymous
+   exception class (it stops at `@anonymous`).
 
 ## To 0.3.0
 

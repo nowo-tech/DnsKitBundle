@@ -18,6 +18,7 @@ use Nowo\DnsKitBundle\Domain\Event\DnsConnectionTokenReplaced;
 use Nowo\DnsKitBundle\Domain\Exception\DnsAuthenticationException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsLimitExceededException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsNotFoundException;
+use Nowo\DnsKitBundle\Domain\Exception\ExceptionClass;
 use Nowo\DnsKitBundle\Domain\Exception\StaleDnsRecordException;
 use Nowo\DnsKitBundle\Domain\Model\ConnectionRecord;
 use Nowo\DnsKitBundle\Domain\Port\DnsConnectionPurgeQueueInterface;
@@ -212,7 +213,7 @@ final readonly class DnsConnectionService implements DnsConnectionServiceInterfa
         try {
             $this->purges?->enqueue($context->tenant, $id);
         } catch (Throwable $e) {
-            $this->logger?->warning('DNS kit could not hand off the purge of a removed connection; connection:purge finishes it.', ['connection' => $id->value, 'exception_class' => $e::class]);
+            $this->logger?->warning('DNS kit could not hand off the purge of a removed connection; connection:purge finishes it.', ['connection' => $id->value, 'exception_class' => ExceptionClass::of($e)]);
         }
     }
 

@@ -91,7 +91,7 @@ final class ConfigurationTree
                         ->children()
                             ->booleanNode('enabled')->defaultTrue()->end()
                             ->scalarNode('http_client')
-                                ->info('Service id of the HttpClientInterface the adapter sends through (0.3.1; null: its own client "nowo_dns_kit.http_client"). The kit still sets every request option (constant host, pinned address, no redirect, timeouts, body cap).')
+                                ->info('Service id of the HttpClientInterface the adapter sends through (0.3.1; null: its own client "nowo_dns_kit.http_client"). The kit still sets every request option (constant host, pinned address, no redirect, timeouts, body cap). Never the framework http_client, a profiler-traced client or one with retry_failed: they can store the API token or repeat writes (docs/CONFIGURATION.md, HTTP client).')
                                 ->defaultNull()
                             ->end()
                         ->end()

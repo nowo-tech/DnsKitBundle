@@ -236,7 +236,8 @@ $records->delete($context, $connectionId, $zone->providerZoneId, $recordId, $rec
 - **What a run skips** (0.3.1): records of types the kit does not manage, objects it cannot read and optional
   sections the token may not read never fail the run; they are counted in `SnapshotWarning`s on each zone
   (`ZoneSnapshotView::$warnings`), on `RefreshReport::$warnings` and on the `DnsSnapshotRefreshed` event, for
-  example "skipped 3 records of type NS" (`record_type_unsupported`, `recordType: 'NS'`, `count: 3`). See
+  example "skipped 3 records of type NS" (`record_type_unsupported`, `recordType: 'NS'`, `count: 3`). Skipped
+  objects are not in the snapshot, so a page shows fewer zones or records than the provider holds. See
   [CLOUDFLARE.md](CLOUDFLARE.md#what-a-refresh-reads-and-skips-031).
 - **After a write**: the write updates the snapshot in its own unit and requests a debounced follow-up refresh (not
   for a connection being removed: no row is written for it).

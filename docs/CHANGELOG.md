@@ -15,6 +15,35 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Security
+
+- **Host HTTP client traps are named and warned about at build (ZMY-L1, ZMY-L2, ZMY-I1).** CONFIGURATION "HTTP
+  client" now says what a client set with `providers.cloudflare.http_client` can still do: the framework client
+  `http_client` and every client the profiler traces (`TraceableHttpClient`) store the request headers, the API
+  token included, and logging decorators of the framework client log the kit's calls; `retry_failed`
+  (`RetryableHttpClient`) repeats `POST` requests, so a zone or a record can be created twice; a proxy (option or
+  environment variables) decides the peer instead of the pinned address and a TLS-inspecting proxy sees the token.
+  It shows a redacting decorator of `nowo_dns_kit.http_client`, the recommended way to log the calls. A new compiler
+  pass (`HttpClientCheckPass`) follows `nowo_dns_kit.http_client` through aliases, decorators and wrapped clients and
+  writes a warning to the container's compiler log for the framework client, a traced client or a retrying client.
+  It never fails the build and changes no service; the kit's own client gives no warning.
+
+### Fixed
+
+- **No file path in `exception_class` (ZMY-I2).** The class of an anonymous exception (`Parent@anonymous`, a NUL
+  byte, then the defining file and line) is cut at the NUL byte before it reaches a log line or the stored failure
+  detail (`last_error_detail`). Every `exception_class` the kit logs uses the new `ExceptionClass::of()`.
+- **Skipped-count changes no longer mark a zone changed (ZMY-I3).** The zone comparison ignores the warnings kept in
+  `gaps`, so a run whose only difference is the number of skipped records leaves the zone `same` (no version bump,
+  not counted in `changed`). The warnings are still written.
+
+### Documentation
+
+- Skipped zones and records are not in the local mirror until they read cleanly (ZMY-I4): CLOUDFLARE "What a refresh
+  reads and skips" and USAGE say so.
+- CONTRACT F3 names the registrar route the kit reads since 0.3.1
+  (`GET accounts/{acc}/registrar/registrations/{domain}`).
+
 ## [0.3.1] - 2026-12-18
 
 ### Fixed

@@ -18,6 +18,7 @@ use Nowo\DnsKitBundle\Domain\Exception\DnsKitException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsScopeMissingException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsValidationException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsWriteInProgressException;
+use Nowo\DnsKitBundle\Domain\Exception\ExceptionClass;
 use Nowo\DnsKitBundle\Domain\Model\ConnectionRecord;
 use Nowo\DnsKitBundle\Domain\Model\WriteLogEntry;
 use Nowo\DnsKitBundle\Domain\Port\DnsAuditSinkInterface;
@@ -242,7 +243,7 @@ final readonly class DnsWriteExecutor
             if ($this->settings->settings()->auditFailMode === DnsKitSettings::AUDIT_STRICT) {
                 throw $e;
             }
-            $this->logger?->error('DNS kit audit entry failed after a write.', ['key' => $event->auditKey(), 'exception_class' => $e::class]);
+            $this->logger?->error('DNS kit audit entry failed after a write.', ['key' => $event->auditKey(), 'exception_class' => ExceptionClass::of($e)]);
         }
     }
 

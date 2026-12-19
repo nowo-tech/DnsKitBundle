@@ -6,6 +6,7 @@ namespace Nowo\DnsKitBundle\Bridge\Scheduler;
 
 use Nowo\DnsKitBundle\Application\DnsSnapshotMaintenance;
 use Nowo\DnsKitBundle\Application\DnsSnapshotRefresher;
+use Nowo\DnsKitBundle\Domain\Exception\ExceptionClass;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Throwable;
@@ -40,13 +41,13 @@ final readonly class RefreshAllDnsConnectionsHandler
             $sent = $this->refresher->enqueueAll();
         } catch (Throwable $e) {
             // A refused request (lock conflict, transport down) never starves the purge below (ZGE-L3).
-            $this->logger?->warning('DNS kit could not send every scheduled refresh request; the next tick sends them.', ['exception_class' => $e::class]);
+            $this->logger?->warning('DNS kit could not send every scheduled refresh request; the next tick sends them.', ['exception_class' => ExceptionClass::of($e)]);
         }
 
         try {
             $this->maintenance->purgeRemovingConnections();
         } catch (Throwable $e) {
-            $this->logger?->warning('DNS kit could not finish the pending connection removals; the next tick resumes them.', ['exception_class' => $e::class]);
+            $this->logger?->warning('DNS kit could not finish the pending connection removals; the next tick resumes them.', ['exception_class' => ExceptionClass::of($e)]);
         }
 
         return $sent;

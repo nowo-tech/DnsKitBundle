@@ -28,6 +28,7 @@ use Nowo\DnsKitBundle\Domain\Exception\DnsNotFoundException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsProviderResponseException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsProviderUnavailableException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsValidationException;
+use Nowo\DnsKitBundle\Domain\Exception\ExceptionClass;
 use Nowo\DnsKitBundle\Domain\Model\ConnectionRecord;
 use Nowo\DnsKitBundle\Domain\Port\DnsConnectionStoreInterface;
 use Nowo\DnsKitBundle\Domain\Port\DnsEventPublisherInterface;
@@ -137,7 +138,7 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
             }
             $this->enqueue($tenant, $connection, RefreshReason::Write);
         } catch (Throwable $e) {
-            $this->logger?->warning('DNS kit could not request the follow-up refresh of a write.', ['exception_class' => $e::class]);
+            $this->logger?->warning('DNS kit could not request the follow-up refresh of a write.', ['exception_class' => ExceptionClass::of($e)]);
         }
     }
 
@@ -514,7 +515,7 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
         $phase  = $run->phase;
         $tenant = $context->tenant;
         $code   = $failure instanceof DnsKitException ? $failure->errorCode() : ($failure->committed ? 'CONFLICT_002' : 'CONFLICT_001');
-        $class  = ($cause ?? $failure)::class;
+        $class  = ExceptionClass::of($cause ?? $failure);
         $detail = ['phase' => $phase->value] + $this->detail($failure) + ['exception_class' => $class];
         $now    = $this->clock->now();
 
@@ -546,7 +547,7 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
         try {
             $this->writes->publish(new DnsSnapshotRefreshFailed($tenant, $context->actor, $record->id, $now, $code, $phase, $transient));
         } catch (Throwable $e) {
-            $this->logger?->error('DNS kit could not publish a failed refresh.', ['exception_class' => $e::class]);
+            $this->logger?->error('DNS kit could not publish a failed refresh.', ['exception_class' => ExceptionClass::of($e)]);
         }
 
         return new RefreshReport($record->id, RefreshOutcome::Failed, null, $code, 0, $run->records, $run->added, $run->changed, $run->removed);
@@ -564,7 +565,7 @@ final readonly class DnsSnapshotRefresher implements DnsSnapshotRefresherInterfa
                 $this->queue->enqueue($tenant, $connection, RefreshReason::FollowUp);
             }
         } catch (Throwable $e) {
-            $this->logger?->warning('DNS kit could not send a request made during a refresh.', ['exception_class' => $e::class]);
+            $this->logger?->warning('DNS kit could not send a request made during a refresh.', ['exception_class' => ExceptionClass::of($e)]);
         }
     }
 

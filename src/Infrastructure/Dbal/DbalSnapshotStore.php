@@ -38,6 +38,7 @@ use Nowo\DnsKitBundle\Domain\Value\TenantRef;
 use Nowo\DnsKitBundle\Domain\Value\ZoneName;
 use Nowo\DnsKitBundle\Domain\Value\ZoneSnapshotId;
 
+use function array_diff_key;
 use function array_is_list;
 use function array_map;
 use function array_values;
@@ -269,7 +270,7 @@ final readonly class DbalSnapshotStore implements DnsSnapshotStoreInterface
         if ($this->writtenSince($existing, $fetchStartedAt)) {
             return null;
         }
-        $changed = $existing['deleted_at'] !== null || $this->differs($existing, $values, self::ZONE_DIFF);
+        $changed = $existing['deleted_at'] !== null || $this->differs(['gaps' => $this->gapsWithoutWarnings($existing['gaps'] ?? null)] + $existing, ['gaps' => $this->gapsWithoutWarnings($values['gaps'])] + $values, self::ZONE_DIFF);
         $set     = $values + ['seen_generation' => $generation, 'deleted_at' => null];
         $this->updateRow($this->tables->zoneSnapshot(), $set, $this->id($existing), $changed, ['paused' => ParameterType::BOOLEAN]);
 
@@ -937,6 +938,16 @@ final readonly class DbalSnapshotStore implements DnsSnapshotStoreInterface
             DbalValues::int($row['version'] ?? null),
             $warnings,
         );
+    }
+
+    /**
+     * A stored or new `gaps` JSON without its warnings (0.3.2, ZMY-I3): a change only in skipped-object counts is not
+     * a zone change (no version bump, counted `same`); the row is still written, so the warnings stay current. A
+     * missing or unreadable value reads as no gaps.
+     */
+    private function gapsWithoutWarnings(mixed $gaps): string
+    {
+        return DbalValues::json(array_diff_key(DbalValues::readJson($gaps), [self::WARNINGS_KEY => true]));
     }
 
     /**

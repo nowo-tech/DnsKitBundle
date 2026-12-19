@@ -123,10 +123,40 @@ final class CloudflareRealShapesRefreshTest extends TestCase
         self::assertSame([DnsProviderResponseException::class, DnsProviderResponseException::ENVELOPE_INVALID, 'The DNS provider sent an unexpected answer.'], [$logged[0]['context']['exception_class'] ?? null, $logged[0]['context']['reason'] ?? null, $logged[0]['context']['message'] ?? null]);
     }
 
+    #[Test]
+    public function aChangeOnlyInSkippedCountsLeavesTheZoneUnchanged(): void
+    {
+        $this->queueRun();
+        $this->h->refresher->refreshNow(Harness::system(), $this->conn);
+        $before = $this->zone('example.com');
+        self::assertCount(18, $before->warnings);
+
+        // ZMY-I3 (0.3.2): example.com lists no record now, so only its warnings (inside `gaps`) differ.
+        $this->queueRun('dns-records-empty');
+        $again = $this->h->refresher->refreshNow(Harness::system(), $this->conn);
+        self::assertSame([RefreshOutcome::Refreshed, 0, 0], [$again->outcome, $again->added, $again->changed]);
+        $after = $this->zone('example.com');
+        self::assertSame($before->version, $after->version, 'no version bump for warnings only');
+        self::assertSame([[SnapshotWarning::SECTION_UNAVAILABLE], $before->gaps], [array_map(static fn (SnapshotWarning $w): string => $w->code, $after->warnings), $after->gaps], 'the warnings are still current');
+    }
+
     /**
-     * The answers of one run, in call order.
+     * The snapshot view of one zone by name.
      */
-    private function queueRun(): void
+    private function zone(string $name): ZoneSnapshotView
+    {
+        foreach ($this->h->reader->zones(Harness::ctx())->items as $zone) {
+            if ($zone instanceof ZoneSnapshotView && $zone->name->value === $name) {
+                return $zone;
+            }
+        }
+        self::fail('zone ' . $name . ' not in the snapshot');
+    }
+
+    /**
+     * The answers of one run, in call order; `$records` is the record listing of example.com.
+     */
+    private function queueRun(string $records = 'dns-records-all-types'): void
     {
         $this->h->api->queue(
             CloudflareFixtures::response('zones-page-1'),
@@ -134,7 +164,7 @@ final class CloudflareRealShapesRefreshTest extends TestCase
             // example.com: SSL strict, registrar refused (403), every record type.
             CloudflareFixtures::response('zone-setting-ssl'),
             CloudflareFixtures::response('registrar-403', 403),
-            CloudflareFixtures::response('dns-records-all-types'),
+            CloudflareFixtures::response($records),
             // example.net: per-setting error, registrar refused with an authentication code, two record pages.
             CloudflareFixtures::response('zone-setting-error', 400),
             CloudflareFixtures::response('registrar-9109', 400),
