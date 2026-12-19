@@ -2,11 +2,17 @@
 
 ## Table of contents
 
+- [To 0.3.3](#to-033)
 - [To 0.3.2](#to-032)
 - [To 0.3.0](#to-030)
 - [To 0.2.1](#to-021)
 - [To 0.2.0](#to-020)
 - [To 0.1.0](#to-010)
+
+## To 0.3.3
+
+No configuration key, table or interface method changes. `composer update nowo-tech/dns-kit-bundle`. The
+DoctrineEncrypt secret box error message no longer carries the file path of an anonymous encryptor class.
 
 ## To 0.3.2
 

@@ -208,8 +208,8 @@ final class SecretBoxesTest extends TestCase
             try {
                 $refused->seal('x', $this->context);
                 self::fail('refused');
-            } catch (LogicException) {
-                self::addToAssertionCount(1);
+            } catch (LogicException $e) {
+                self::assertStringNotContainsString("\0", $e->getMessage(), 'ZMZ-I3: no NUL byte or file path from an anonymous class');
             }
         }
         $failing = static fn (?Throwable $load, ?Throwable $value): EncryptorInterface => new class($load, $value) implements EncryptorInterface {
