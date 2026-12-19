@@ -2,11 +2,11 @@
 
 **Baseline spec**: [`spec.md`](spec.md)
 **Package**: `nowo-tech/dns-kit-bundle`
-**Last audited**: 2026-12-17 (0.3.0 Unreleased, branch `fix/req-audit-2026-12-17`)
+**Last audited**: 2026-12-19 (0.3.2 Unreleased, branch `fix/zmy-hardening-0.3.2`)
 
 Scope: every file under `src/` (PHP classes, interfaces, enums and traits, the Doctrine XML mappings, the Twig templates and the routes file, the
 translation catalogues; `src/Testing` ships with the package and counts as production). Audit command:
-`find src -type f | wc -l` → **235**. Requirement IDs are defined in [`spec.md`](spec.md#functional-requirements).
+`find src -type f | wc -l` → **240**. Requirement IDs are defined in [`spec.md`](spec.md#functional-requirements).
 
 | Source file | Spec section | Requirement IDs |
 | --- | --- | --- |
@@ -114,6 +114,7 @@ translation catalogues; `src/Testing` ships with the package and counts as produ
 | `src/Domain/Exception/DnsSecretUnsealException.php` | Provider port | FR-PORT-001 |
 | `src/Domain/Exception/DnsValidationException.php` | Provider port | FR-PORT-001 |
 | `src/Domain/Exception/DnsWriteInProgressException.php` | Provider port | FR-PORT-001 |
+| `src/Domain/Exception/ExceptionClass.php` | Snapshot and refresh (`exception_class` without an anonymous class's file path, 0.3.2) | FR-SNAP-002 |
 | `src/Domain/Exception/StaleDnsRecordException.php` | Provider port | FR-PORT-001 |
 | `src/Domain/Exception/ZoneDeletionNotConfirmedException.php` | Provider port | FR-PORT-001 |
 | `src/Domain/Model/ConnectionRecord.php` | Connections and secrets | FR-CONN-001 |
@@ -204,6 +205,7 @@ translation catalogues; `src/Testing` ships with the package and counts as produ
 | `src/Infrastructure/Symfony/Command/ZonesListCommand.php` | Events, audit, storage, console, translations | FR-CONSOLE-001 |
 | `src/Infrastructure/Symfony/Controller/DnsKitController.php` | Pages and access events | FR-UI-001 |
 | `src/Infrastructure/Symfony/DependencyInjection/Compiler/DnsKitPass.php` | Bundle and DI | FR-BUNDLE-001 |
+| `src/Infrastructure/Symfony/DependencyInjection/Compiler/HttpClientCheckPass.php` | Cloudflare adapter (build-time warnings for a host HTTP client, 0.3.2) | FR-CF-001 |
 | `src/Infrastructure/Symfony/DependencyInjection/Compiler/TwigPathsPass.php` | Bundle and DI (Twig namespace `@NowoDnsKitBundle`, overrides first) | FR-BUNDLE-001 |
 | `src/Infrastructure/Symfony/DependencyInjection/ConfigurationTree.php` | Bundle and DI | FR-BUNDLE-001 |
 | `src/Infrastructure/Symfony/DependencyInjection/Requirement.php` | Bundle and DI | FR-BUNDLE-001 |
@@ -256,13 +258,13 @@ translation catalogues; `src/Testing` ships with the package and counts as produ
 | Access and tenancy | 12 |
 | Connections and secrets | 12 |
 | Zones, records and writes | 19 |
-| Snapshot and refresh | 52 |
+| Snapshot and refresh | 54 |
 | Provider port | 22 |
 | Events, audit, storage, console, translations | 51 |
-| Bundle and DI | 11 |
-| Cloudflare adapter | 9 |
+| Bundle and DI | 12 |
+| Cloudflare adapter | 10 |
 | Identifiers and values | 30 |
-| Pages and access events | 17 |
-| **Total production sources** | **235** |
+| Pages and access events | 18 |
+| **Total production sources** | **240** |
 
-Mapped files: **235 / 235** (100%). Excluded from the inventory: `tests/`, `demo/`, `docs/` and the repository tooling.
+Mapped files: **240 / 240** (100%). Excluded from the inventory: `tests/`, `demo/`, `docs/` and the repository tooling.
