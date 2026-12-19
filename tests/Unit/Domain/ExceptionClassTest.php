@@ -9,6 +9,7 @@ use Nowo\DnsKitBundle\Domain\Exception\DnsValidationException;
 use Nowo\DnsKitBundle\Domain\Exception\ExceptionClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use stdClass;
 
 use function str_contains;
 
@@ -25,5 +26,12 @@ final class ExceptionClassTest extends TestCase
         $anonymous = new class('x') extends LogicException {};
         self::assertTrue(str_contains($anonymous::class, "\0"), 'PHP names it with a NUL byte and the file path');
         self::assertSame('LogicException@anonymous', ExceptionClass::of($anonymous));
+    }
+
+    #[Test]
+    public function anyObjectIsCutAtTheNulByte(): void
+    {
+        self::assertSame(self::class, ExceptionClass::ofObject($this));
+        self::assertSame('stdClass@anonymous', ExceptionClass::ofObject(new class extends stdClass {}));
     }
 }

@@ -16,6 +16,17 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- **No file path in the secret box configuration error (ZMZ-I3).** The `LogicException` of the DoctrineEncrypt
+  secret box names the encryptor class cut at the NUL byte (new `ExceptionClass::ofObject()`), so an anonymous
+  encryptor no longer puts a file path in the message.
+
+### Documentation
+
+- CONFIGURATION "Build-time warnings" states the limits of the check: explicit wiring only, so an autowired host
+  wrapper is not seen (ZMZ-I1), and a debug-only log, so a prod-only `retry_failed` is not reported (ZMZ-I2).
+
 ## [0.3.2] - 2026-12-19
 
 ### Security

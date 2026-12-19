@@ -314,6 +314,16 @@ writes that log to `<build dir>/<container class>Compiler.log`, and the profiler
 container compilation logs. The warnings never fail the build and change no service. The kit's own client,
 undecorated, gives none.
 
+Limits of the check (0.3.3):
+
+- It follows explicit wiring only: a service argument, an alias, a decorator, a scoped client or a named autowiring
+  alias. A host wrapper service whose `HttpClientInterface` argument is filled by autowiring is not seen, because the
+  arguments are resolved later in the container build; such a wrapper around the framework client, a traced client
+  or a retrying client gets no warning. Wire the wrapped client explicitly, or follow the rules above by hand.
+- The warnings appear only in a debug build (the compiler log is written in debug). A `retry_failed` set only for
+  `prod` (`when@prod`) is not reported; the rule "no `retry_failed` on the configured client" applies in every
+  environment. The kit logs nothing at runtime for this.
+
 ## Timeouts
 
 REQ-RUNTIME-001: every provider call has an idle timeout (`outbound.timeout`) and a total cap

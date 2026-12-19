@@ -9,6 +9,7 @@ use LogicException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsKitException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsSecretKeyUnavailableException;
 use Nowo\DnsKitBundle\Domain\Exception\DnsSecretUnsealException;
+use Nowo\DnsKitBundle\Domain\Exception\ExceptionClass;
 use Nowo\DnsKitBundle\Domain\Port\DnsSecretBoxInterface;
 use Nowo\DnsKitBundle\Domain\Value\DnsApiToken;
 use Nowo\DnsKitBundle\Domain\Value\SealedSecret;
@@ -200,7 +201,7 @@ final readonly class DoctrineEncryptDnsSecretBox implements DnsSecretBoxInterfac
             throw new DnsSecretKeyUnavailableException($keyId);
         }
         if ($encryptor instanceof MysqlAesEncryptor || (!$this->allowCustom && !in_array($encryptor::class, self::AUTHENTICATED, true))) {
-            throw new LogicException('nowo_dns_kit: the DoctrineEncrypt secret box needs an authenticated profile (Halite or Defuse), not ' . $encryptor::class . '.');
+            throw new LogicException('nowo_dns_kit: the DoctrineEncrypt secret box needs an authenticated profile (Halite or Defuse), not ' . ExceptionClass::ofObject($encryptor) . '.');
         }
 
         return $encryptor;
