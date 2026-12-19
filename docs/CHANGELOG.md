@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format foll
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[0.3.3] - 2026-12-19](#033---2026-12-19)
 - [[0.3.2] - 2026-12-19](#032---2026-12-19)
 - [[0.3.1] - 2026-12-18](#031---2026-12-18)
 - [[0.3.0] - 2026-12-17](#030---2026-12-17)
@@ -15,6 +16,8 @@ All notable changes to this project are documented in this file. The format foll
 - [[0.1.0] - 2026-11-30](#010---2026-11-30)
 
 ## [Unreleased]
+
+## [0.3.3] - 2026-12-19
 
 ### Fixed
 
