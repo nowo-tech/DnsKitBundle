@@ -4,7 +4,7 @@
 **Created**: 2026-12-02
 **Status**: Baseline of 0.1.0, extended with 0.2.0 ([`002-snapshot-refresh-ui`](../002-snapshot-refresh-ui/spec.md)) (contract v0.1, [docs/CONTRACT.md](../../docs/CONTRACT.md); answers
 [docs/QUESTIONS.md](../../docs/QUESTIONS.md))
-**Input**: Symfony Beacon spec `270-cloudflare-domains`, tasks T001 (block A) and T007 (block B); owner answers
+**Input**: host application spec `270-cloudflare-domains`, tasks T001 (block A) and T007 (block B); owner answers
 Q-DNS-1..14 (2026-12-02).
 
 ## Summary

@@ -29,9 +29,9 @@ UI write dialogs (add zone / record, edit, delete with the typed name), unless t
 ## Later
 
 - A second provider (Route 53 or Hetzner) through the conformance suite (Q-DNS-5).
-- **BIND export before a zone delete** (Q-DNS-3 b, kept as an option at Beacon's request, 2026-12-02).
-- Cloudflare's batch record endpoint; MailKit / Uptime helpers (SPF, DKIM, DMARC checks; Beacon follow-up).
+- **BIND export before a zone delete** (Q-DNS-3 b, kept as an option at the host application's request, 2026-12-02).
+- Cloudflare's batch record endpoint; MailKit / Uptime helpers (SPF, DKIM, DMARC checks; the host application follow-up).
 
 ## 1.0.0
 
-After Beacon adoption: `bundle-req-audit` at 100 % and REQ-SEC-004.
+After the host application adoption: `bundle-req-audit` at 100 % and REQ-SEC-004.

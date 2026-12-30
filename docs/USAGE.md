@@ -24,7 +24,7 @@
 
 ## Concepts
 
-- **Tenant** (`TenantRef`): the host's owner of connections (Beacon: the billing account). Exact id, 1-128 visible
+- **Tenant** (`TenantRef`): the host's owner of connections (the host application: the billing account). Exact id, 1-128 visible
   ASCII characters; every lookup is `(tenant, id)` and a foreign id is "not found".
 - **Connection**: a label (unique per tenant) and a sealed provider token. `ConnectionView` shows the label, provider,
   `tokenLast4`, token status and expiry, scopes (`present` / `missing` / `unknown`), accounts and version.
@@ -107,7 +107,7 @@ The public API is interfaces, `final readonly` value objects and DTOs, and enums
 
 | Port | What you return |
 | --- | --- |
-| `Domain\Port\DnsAccessCheckerInterface` | `isGranted(DnsPermission, TenantRef, ?ActorRef, ?DnsSubjectRef)`: your permission sets (Beacon: `domains.view|create|edit|delete|connections`) |
+| `Domain\Port\DnsAccessCheckerInterface` | `isGranted(DnsPermission, TenantRef, ?ActorRef, ?DnsSubjectRef)`: your permission sets (the host application: `domains.view|create|edit|delete|connections`) |
 | `Domain\Port\DnsTenantGateInterface` | `isEnabled(TenantRef)`: your plan module; checked by every call, system runs included |
 | `Domain\Port\DnsTenantResolverInterface` | the current tenant (console default, 0.2.0 UI) |
 | `Domain\Port\DnsActorResolverInterface` | the current actor |
@@ -154,7 +154,7 @@ Map the kit's events to your bus with a listener on the event classes ([Events a
 - `DnsCommandContext::forActor($tenant, $actor, $key)`: a person's call (gate + access checker).
 - `DnsCommandContext::system($tenant, $actor)`: console and jobs only (gate kept, person check skipped). Never build it
   from a request.
-- Idempotency key (`IdempotencyKey`, 8-64 characters of `A-Za-z0-9._:-`, Beacon: one per dialog submit): a repeat
+- Idempotency key (`IdempotencyKey`, 8-64 characters of `A-Za-z0-9._:-`, the host application: one per dialog submit): a repeat
   returns the stored outcome without a provider call (`replayed: true`, ids only); see
   [CONCURRENCY.md](CONCURRENCY.md#idempotency).
 
