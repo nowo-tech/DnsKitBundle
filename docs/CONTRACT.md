@@ -1,8 +1,8 @@
 # DNS kit bundle (DnsKitBundle). Contract v0.1
 
 Status 2026-12-02: **v0.1, accepted.** The owner accepted Q-DNS-1..14 as recommended ([QUESTIONS.md](QUESTIONS.md),
-section "Answers"); Symfony Beacon cross-checked the contract and agreed, and asked that the BIND export (Q-DNS-3 b)
-stay documented as a later option ([ROADMAP.md](ROADMAP.md)). Requested by Symfony Beacon, spec
+section "Answers"); the host application cross-checked the contract and agreed, and asked that the BIND export (Q-DNS-3 b)
+stay documented as a later option ([ROADMAP.md](ROADMAP.md)). Requested by the host application, spec
 `270-cloudflare-domains` (branch `release/1.185.0`, commit `9a3906d7a`), tasks T001 (block A) and T007 (block B). The
 0.1.0 build (slice S1) follows this text; its deviations, with their reasons, are listed in
 [section 24](#24-010-build-deviations); the 0.2.0 build (slice S2) follows it too, with the deviations of
@@ -57,7 +57,7 @@ checked against the current reference before S1 is built. Nothing here was brows
 - [20. Version plan](#20-version-plan)
 - [21. Docs set](#21-docs-set)
 - [22. Risks](#22-risks)
-- [23. Beacon conflicts and notes (relay to Beacon)](#23-beacon-conflicts-and-notes-relay-to-beacon)
+- [23. The host application conflicts and notes (relay to the host application)](#23-the-host-application-conflicts-and-notes-relay-to-the-host-application)
 - [24. 0.1.0 build deviations](#24-010-build-deviations)
 - [25. 0.2.0 build deviations](#25-020-build-deviations)
 
@@ -66,7 +66,7 @@ checked against the current reference before S1 is built. Nothing here was brows
 1. A tenant-scoped DNS management kit: per-tenant **connections** (label + encrypted API token) to a DNS provider, a provider-neutral `DnsProviderInterface` port, and a **Cloudflare** adapter first.
 2. Port: `verifyToken`, `listAccounts`, `listZones`, `listRecords`, `createZone` (returns nameservers), `deleteZone`, `createRecord`, `updateRecord`, `deleteRecord`; framework-free DTOs; record types A, AAAA, CNAME, TXT, MX, CAA, SRV with ttl, proxied, priority.
 3. Every row carries `tenant_id` (opaque, exact, binary NO PAD); every lookup is `(tenant_id, id)`; a foreign id answers "not found", never "forbidden".
-4. Tokens: Cloudflare API tokens only (global key refused); sealed with AEAD bound to tenant + connection through `DnsSecretBoxInterface` (DoctrineEncrypt bridge for Beacon, sodium default); only `last4` is ever readable; no env fallback.
+4. Tokens: Cloudflare API tokens only (global key refused); sealed with AEAD bound to tenant + connection through `DnsSecretBoxInterface` (DoctrineEncrypt bridge for the host application, sodium default); only `last4` is ever readable; no env fallback.
 5. Outbound only to the constant `https://api.cloudflare.com/client/v4/`, through OutboundUrlGuard (IP pin, no redirects), timeouts, size caps, 429 backoff (sleep only in console / Messenger, never in a web request).
 6. Writes call the provider **outside** any transaction or lock, then update the snapshot in one short write unit; events (ids, action, record type, TXT content hashed) go out after that.
 7. Snapshot (0.2.0): per-connection zones and records, refreshed by a leased, chunked, fetch-first job; a failed refresh keeps the last snapshot and records the error code and time; refresh never reverts a newer write.
@@ -78,36 +78,36 @@ checked against the current reference before S1 is built. Nothing here was brows
 
 | Source | Version read | What was read |
 | --- | --- | --- |
-| Beacon spec 270 | `git show 9a3906d7a:specs/270-cloudflare-domains/{spec,tasks}.md` (not checked out) | Clarifications, FR-001..013, SC-001..004, block A/B/C tasks |
-| Beacon request (relayed by the owner, 2026-11-30) | brief | Port methods, tenancy, token, snapshot, outbound, events, host ports, usual rules |
+| host application spec 270 | `git show 9a3906d7a:specs/270-cloudflare-domains/{spec,tasks}.md` (not checked out) | Clarifications, FR-001..013, SC-001..004, block A/B/C tasks |
+| host application request (relayed by the owner, 2026-11-30) | brief | Port methods, tenancy, token, snapshot, outbound, events, host ports, usual rules |
 | House rules | `bundles/BUNDLES_FULL_SPECS_DETAILS.md` | REQ-ARCH-001 (rules 1–8), REQ-RUNTIME-001/002/003 (rules 1–9), REQ-RUNTIME-004 (rules 1–9, waves), REQ-UI-002, REQ-SEC-001..006, REQ-GIT-001/002 |
 | CurrencyKit contract | `.uic-work/currencykit-1119/CONTRACT.md` | Format model: findings, package, layout, DBAL storage, guarded fetcher, concurrency table, worker, both hosts, slices, questions |
-| CrmKit | `.uic-work/sf82-sweep/CrmKitBundle` (2026-11-27): `docs/CONTRACT.md` §14 / §26, `docs/design/HUBSPOT_IMPORT.md`, `src/Domain/Port/*`, `src/Domain/Value/{HubSpotToken,SecretContext}.php` | Tenant model (`TenantRef`), `CrmAccessCheckerInterface::isGranted(permission, tenant, subject)`, actor resolver, post-commit event buffer, sealed token + last 4, `CrmSecretBoxInterface` with AAD context, DoctrineEncrypt bridge chosen for Beacon (Q-H4), 404 on denial |
+| CrmKit | `.uic-work/sf82-sweep/CrmKitBundle` (2026-11-27): `docs/CONTRACT.md` §14 / §26, `docs/design/HUBSPOT_IMPORT.md`, `src/Domain/Port/*`, `src/Domain/Value/{HubSpotToken,SecretContext}.php` | Tenant model (`TenantRef`), `CrmAccessCheckerInterface::isGranted(permission, tenant, subject)`, actor resolver, post-commit event buffer, sealed token + last 4, `CrmSecretBoxInterface` with AAD context, DoctrineEncrypt bridge chosen for the host application (Q-H4), 404 on denial |
 | Dependency tags (local clones, 2026-11-30) | — | OutboundUrlGuard `v1.5.0` (`RuntimeOutboundUrlGuard::httpClientOptions()`), DoctrineEncrypt `v2.15.1`, TransactionDoctrine `v1.10.1`, TransactionContract `v1.1.0`, runtime-setting-contract `v1.0.0`, UiKit `v2.74.1`, AuditKit `v1.16.0`, InstanceSettings `v1.25.0` |
 
 ## 0. Findings that shaped the contract
 
 | # | Finding | Effect |
 |---|---|---|
-| F1 | `GET /user/tokens/verify` returns the token's id, `status` (`active` / `disabled` / `expired`), `not_before` and `expires_on`, **not** its permission groups (to verify against the Cloudflare docs). Reading the policies needs `GET /user/tokens/{id}`, which needs the extra "API Tokens Read" permission. Account-owned tokens verify at `GET /accounts/{account_id}/tokens/verify` | `verifyToken()` returns a `TokenCheck` whose scopes come from **probes** (read calls with `per_page=5`) plus, when present, the zone objects' `permissions` list (to verify); a scope that cannot be proven is `Unknown`, never `Present` (§7.3, Q-DNS-7). Beacon FR-004 assumes verify returns scopes |
+| F1 | `GET /user/tokens/verify` returns the token's id, `status` (`active` / `disabled` / `expired`), `not_before` and `expires_on`, **not** its permission groups (to verify against the Cloudflare docs). Reading the policies needs `GET /user/tokens/{id}`, which needs the extra "API Tokens Read" permission. Account-owned tokens verify at `GET /accounts/{account_id}/tokens/verify` | `verifyToken()` returns a `TokenCheck` whose scopes come from **probes** (read calls with `per_page=5`) plus, when present, the zone objects' `permissions` list (to verify); a scope that cannot be proven is `Unknown`, never `Present` (§7.3, Q-DNS-7). The host application FR-004 assumes verify returns scopes |
 | F2 | `POST /zones` needs `account.id` (a token may reach several accounts) and `type` (`full` default) and returns `name_servers` (to verify) | The port gains `listAccounts()`; `createZone()` takes a `ProviderAccountId` (auto-picked when the token sees exactly one account) |
-| F3 | SSL mode (`GET /zones/{id}/settings/ssl`) needs "Zone Settings: Read"; registrar expiry (`GET /accounts/{acc}/registrar/registrations/{domain}`; 0.3.1, was `registrar/domains`) needs a registrar read permission. Beacon lists only Zone:Read + DNS:Read (+ Edit) | Both are **optional enrichments** in the snapshot; missing scope ⇒ field `null` with reason `scope_missing`, never a failed refresh (Q-DNS-8) |
+| F3 | SSL mode (`GET /zones/{id}/settings/ssl`) needs "Zone Settings: Read"; registrar expiry (`GET /accounts/{acc}/registrar/registrations/{domain}`; 0.3.1, was `registrar/domains`) needs a registrar read permission. The host application lists only Zone:Read + DNS:Read (+ Edit) | Both are **optional enrichments** in the snapshot; missing scope ⇒ field `null` with reason `scope_missing`, never a failed refresh (Q-DNS-8) |
 | F4 | The API rate limit is about 1 200 requests per 5 minutes per user / token, 429 with `Retry-After` (to verify) | Client-side pacing per connection (`outbound.max_requests_per_second`, default 3) + 429 handling; SC-002 (100 zones, 5 000 records, 60 s) costs ≈ 1 + 2 + 100 (+ 100 SSL + 1 registrar) calls: feasible only with large `per_page` for records (§9.2, risk R3) |
-| F5 | Beacon FR-005 puts the *Refresh* action under `#[AsWriteUnit]` and refreshes "after each write". A transaction around provider calls breaks REQ-RUNTIME-003 rule 9 (no HTTP under a lock); a 60 s refresh in a web request breaks REQ-RUNTIME-001 / worker mode | Refresh = fetch first (no transaction), then chunked short units; the web action **enqueues** (`RefreshDnsConnection` Messenger message) and answers at once (Q-DNS-9) |
+| F5 | The host application FR-005 puts the *Refresh* action under `#[AsWriteUnit]` and refreshes "after each write". A transaction around provider calls breaks REQ-RUNTIME-003 rule 9 (no HTTP under a lock); a 60 s refresh in a web request breaks REQ-RUNTIME-001 / worker mode | Refresh = fetch first (no transaction), then chunked short units; the web action **enqueues** (`RefreshDnsConnection` Messenger message) and answers at once (Q-DNS-9) |
 | F6 | A provider write is not transactional with the database; a write-unit replay must never call Cloudflare twice | Provider call first, outside the unit; the unit only updates the snapshot; idempotent retries via "already exists" mapping (§11.2) |
 | F7 | Cloudflare has no conditional update (no ETag / If-Match) on DNS records (to verify) | Stale-form detection is local (`version` of the snapshot row); provider-side last writer wins; documented (risk R5) |
 | F8 | The global API key (37 hex characters, sent with `X-Auth-Email` / `X-Auth-Key`) gives full account access | Only `Authorization: Bearer`; a value matching `^[0-9a-f]{37}$` is refused before any call with a translated hint (§12.1) |
-| F9 | REQ-RUNTIME-004 covers env-style settings; tenant tokens are tenant data | Tokens are never settings and never come from env (Beacon: "no env fallback"); only kit-wide knobs go through the settings port (§15) |
+| F9 | REQ-RUNTIME-004 covers env-style settings; tenant tokens are tenant data | Tokens are never settings and never come from env (the host application: "no env fallback"); only kit-wide knobs go through the settings port (§15) |
 
 ## 1. Purpose and non-goals
 
-**Purpose.** Let a multi-tenant Symfony host (Beacon first) connect provider accounts per tenant, list and change
+**Purpose.** Let a multi-tenant Symfony host (the host application first) connect provider accounts per tenant, list and change
 DNS zones and records through one port, show them from a stored snapshot without calling the provider on page load,
 and audit every change with ids, never secrets.
 
 **Non-goals (0.x):** buying, transferring or renewing domains; registrar contact data; DNSSEC, page rules, firewall,
 Workers, SSL settings **writes** (SSL mode is read-only, optional); bulk zone-file import / export UI; automatic
-SPF / DKIM / DMARC fixes (Beacon follow-up); an instance-wide view across tenants; providers other than Cloudflare
+SPF / DKIM / DMARC fixes (the host application follow-up); an instance-wide view across tenants; providers other than Cloudflare
 (the port allows them; Q-DNS-5); Cloudflare global API keys; OAuth.
 
 ## 2. Package
@@ -125,7 +125,7 @@ SPF / DKIM / DMARC fixes (Beacon follow-up); an instance-wide view across tenant
 ## 3. Shape
 
 ```
-                                   Host (Beacon)
+                                   Host application
  ports ──────────────────────────────────────────────────────────────────────────────────────
  DnsAccessChecker · DnsTenantGate · DnsTenantResolver · DnsActorResolver · DnsSecretBox
  DnsKitSettingsProvider · DnsAuditSink · Clock (PSR-20) · DnsProvider* (tagged)
@@ -169,7 +169,7 @@ src/Bridge/{DoctrineEncrypt,AuditKit,RuntimeSetting,Scheduler,HttpLog}/
 
 | VO | Rule |
 |---|---|
-| `TenantRef` | Opaque host id, `^[\x21-\x7E]{1,128}$`, exact (no trim, no case folding). Beacon: its billing-account id (organization or personal account) |
+| `TenantRef` | Opaque host id, `^[\x21-\x7E]{1,128}$`, exact (no trim, no case folding). The host application: its billing-account id (organization or personal account) |
 | `ActorRef` | `^[\x21-\x7E]{1,128}$`, exact; `null` for system runs (scheduled refresh) |
 | `ConnectionId`, `ZoneSnapshotId`, `RecordSnapshotId` | UUIDv7 strings (bundle ids) |
 | `ProviderKey` | `^[a-z][a-z0-9_]{0,31}$` (`cloudflare`) |
@@ -254,7 +254,7 @@ Ok; Failed; Running }`.
 |---|---|---|---|
 | `DnsValidationException` | Bad VO / input; provider 400 with a mapped validation code | `DNS_001` | 422 |
 | `DnsNotFoundException` | Unknown or **foreign-tenant** connection / zone / record; a connection / zone / record the person may not view (per-object deny with `View` refused too, 0.2.1); provider 404 / "could not route" (`7003`, to verify) | `DNS_002` | 404 |
-| `DnsAccessDeniedException` | Tenant gate denied, the permission refused as such, or a per-object deny on an object the person can view | `DNS_003` | 403 (Beacon: 403, plan page for the gate) |
+| `DnsAccessDeniedException` | Tenant gate denied, the permission refused as such, or a per-object deny on an object the person can view | `DNS_003` | 403 (the host application: 403, plan page for the gate) |
 | `DnsAuthenticationException` | Token invalid, expired, disabled, revoked (401, `9109` / `10000` / `6003`, to verify) | `DNS_004` | 422 on connection forms; connection marked `invalid` |
 | `DnsScopeMissingException` | Provider 403 for a permission the token lacks | `DNS_005` | 403 with the missing `DnsScope` |
 | `DnsRateLimitedException` | 429 after the allowed retries; carries `retryAfterSeconds` | `DNS_006` | 429 + `Retry-After` |
@@ -395,12 +395,12 @@ interface DnsAuditSinkInterface { public function record(DnsAuditEntry $entry): 
 interface DnsKitSettingsProviderInterface { public function settings(): DnsKitSettings; } // §15
 ```
 
-| Port | Default | Beacon mapping |
+| Port | Default | The host application mapping |
 |---|---|---|
 | `DnsAccessCheckerInterface` | `ConfigurableDnsAccessChecker`: role lists from `security.*_roles` (tenant-agnostic, single-tenant hosts) | `domains.view\|create\|edit\|delete\|connections` in the entered billing account's permission sets |
-| `DnsTenantGateInterface` | `AlwaysEnabledDnsTenantGate` | `PlanFeatureGate::isIncluded(PlanModule::Domains, $account)`; `false` ⇒ refresh skipped, services throw `DnsAccessDeniedException(reason: plan)`; Beacon renders "Not included in your plan" |
+| `DnsTenantGateInterface` | `AlwaysEnabledDnsTenantGate` | `PlanFeatureGate::isIncluded(PlanModule::Domains, $account)`; `false` ⇒ refresh skipped, services throw `DnsAccessDeniedException(reason: plan)`; the host application renders "Not included in your plan" |
 | `DnsTenantResolverInterface` | `SingleTenantResolver` (`default`) | Entered billing account |
-| `DnsActorResolverInterface` | `getUserIdentifier()` of the security user, null in CLI unless `--actor` | Beacon user id |
+| `DnsActorResolverInterface` | `getUserIdentifier()` of the security user, null in CLI unless `--actor` | The host application user id |
 | `DnsSecretBoxInterface` | `SodiumDnsSecretBox` when `secrets.keys` is set; otherwise the container refuses to boot with a connection store enabled | `DoctrineEncryptDnsSecretBox` bridge (Q-DNS-2) |
 | `DnsAuditSinkInterface` | `PsrLogDnsAuditSink` | AuditKit bridge (sealed) |
 
@@ -432,7 +432,7 @@ snapshot or, before 0.2.0, to a live `findZone…` of that connection.
 
 ### 9.1 Triggers
 
-Scheduled (`nowo:dns-kit:refresh --all`, Scheduler bridge; Beacon: every 6 h, only tenants whose gate is on); after
+Scheduled (`nowo:dns-kit:refresh --all`, Scheduler bridge; the host application: every 6 h, only tenants whose gate is on); after
 each write (the write enqueues `RefreshDnsConnection(connId, reason: write)`, debounced: `requested_at` set, one
 message per connection per `refresh.debounce_seconds`, default 20); *Refresh* button (`request()`, enqueue, answers 202
 at once). Without Messenger the request is recorded and the next console / scheduled run picks it up; the web request
@@ -508,7 +508,7 @@ audit sink, then `request()` refresh. 9. Return a view (never the token).
 
 ### 11.2 Idempotency (REQ-RUNTIME-003 rule 7)
 
-- `idempotencyKey` in the context (Beacon: one per dialog submit) ⇒ `dns_write_log` unique `(tenant_id, key)`: a
+- `idempotencyKey` in the context (the host application: one per dialog submit) ⇒ `dns_write_log` unique `(tenant_id, key)`: a
   repeat with the same key returns the stored outcome without calling the provider.
 - Without a key, retries are made safe by mapping: create record ⇒ "identical record exists" (`81058`, to verify) ⇒
   `findRecords` exact match ⇒ return it as created (`alreadyExisted: true`); create zone ⇒ "already exists" (`1061`,
@@ -592,7 +592,7 @@ carry the token, `last4` excepted on connection events.
 Audit (`DnsAuditSinkInterface`, after the unit): keys `dns.connection.{added,token_replaced,relabelled,removed,checked}`,
 `dns.zone.{created,deleted}`, `dns.record.{created,updated,deleted}`, `dns.snapshot.refresh_failed`; same fields as the
 events; AuditKit bridge seals them. A failure to audit after a provider write is logged as an error and rethrown only
-in `audit.fail_mode: strict` (default `log`, since the provider change already happened; Beacon may choose strict).
+in `audit.fail_mode: strict` (default `log`, since the provider change already happened; the host application may choose strict).
 
 Access-check events for the UI (house pattern): `DnsKitEvents::CONNECTION_ACCESS_CHECK`, `ZONE_ACCESS_CHECK`,
 `RECORD_ACCESS_CHECK` (`grant()` / `deny()` / default = the checker's answer).
@@ -699,13 +699,13 @@ Tenant tokens are **not** settings (F9): no env variable, no settings row, no fa
   delete with typed name) in 0.3.0 unless the owner chooses otherwise.
 - UiKit pages (`ListPage`, `ShowPage`, `FormPage`), dialogs loaded on demand, 7 locales, phone-first, axe clean,
   e2e per profile.
-- Beacon builds its own pages on the services (§8) and the reader; it does not need the bundle UI.
+- The host application builds its own pages on the services (§8) and the reader; it does not need the bundle UI.
 
 ## 17. Standard vs DDD host (REQ-ARCH-001)
 
 | Topic | Standard host | DDD / hexagonal host |
 |---|---|---|
-| Tenancy | `SingleTenantResolver` (`default`), role-based checker | Host resolver, checker and gate (Beacon) |
+| Tenancy | `SingleTenantResolver` (`default`), role-based checker | Host resolver, checker and gate (the host application) |
 | Storage | Default connection, attribute or XML mapping, read-only entities | Own connection by config, XML mapping, reads through `DnsSnapshotReaderInterface` |
 | Flush | Never (DBAL write units) | Same |
 | Secrets | Sodium box with env keys | DoctrineEncrypt bridge or own box |
@@ -758,10 +758,10 @@ Services hold configuration only; no tenant, actor, token or snapshot in propert
 | **S1 block A** | **0.1.0** | Domain (§5), port + Cloudflare adapter (§7) incl. writes, connections + sealed tokens + sodium box + DoctrineEncrypt bridge, services with guard (§8), host ports, events + audit sink + AuditKit bridge, write log + idempotency, settings port (§15), console (`connection:{add,check,list,remove,purge}`, `zones:list`, `secrets:rotate`, `schema-check`), canary / isolation / SSRF / concurrency / worker tests, demo (console + minimal UiKit page listing connections) | **Immediate** (secrets, SSRF, tenant isolation) |
 | **S2 block B** | **0.2.0** | Snapshot tables, refresher + Messenger handler + Scheduler bridge, reader, tombstones + purge, tenant erase, optional UiKit UI (§16, read-only + connections), e2e | **Immediate** (permissions UI) |
 | S3 | 0.3.0 | UI write dialogs (add zone / record, edit, delete with typed name) if not in 0.2 (Q-DNS-12) | Batched |
-| Later | 0.x | Second provider (Q-DNS-5), zone export before delete, record batch endpoint, MailKit / Uptime helpers (Beacon follow-up) | — |
-| 1.0.0 | after Beacon adoption | `bundle-req-audit` 100 %, SEC-004 | Immediate |
+| Later | 0.x | Second provider (Q-DNS-5), zone export before delete, record batch endpoint, MailKit / Uptime helpers (the host application follow-up) | — |
+| 1.0.0 | after the host application adoption | `bundle-req-audit` 100 %, SEC-004 | Immediate |
 
-Beacon dependency: Beacon T001 needs 0.1.0; Beacon block A's snapshot list (T004 / T005) needs **0.2.0** under this
+The host application dependency: the host application T001 needs 0.1.0; the host application block A's snapshot list (T004 / T005) needs **0.2.0** under this
 split (Q-DNS-13).
 
 ## 21. Docs set
@@ -778,14 +778,14 @@ which scope enables what, account-owned vs user tokens), `.github/SECURITY.md`. 
 | R2 | Write scopes cannot be proven without writing (F1) | `Unknown` state; write buttons enabled with a warning when Unknown, disabled only when Missing (Q-DNS-7); first 403 on write flips the scope to Missing |
 | R3 | Rate limit is per user / token across all workers; parallel refreshes of the same Cloudflare user from several tenants share it | Pacing per connection + 429 authority; scheduler staggers tenants; SC-002 met only with large record pages (to verify) |
 | R4 | Provider change succeeds, snapshot unit fails | Event + audit still sent (`snapshotSynced: false`), `CONFLICT_002`, refresh reconciles |
-| R5 | Concurrent edits at Cloudflare (dashboard + Beacon) | Last writer wins at the provider; snapshot `version` stops stale forms; refresh shows the truth |
+| R5 | Concurrent edits at Cloudflare (dashboard + the host application) | Last writer wins at the provider; snapshot `version` stops stale forms; refresh shows the truth |
 | R6 | Token leak through a third-party logger (HttpClient debug, HttpLog, profiler, Sentry) | Scoped client with logging off, `#[\SensitiveParameter]`, canary test including profiler and Messenger envelopes; docs list host-side redaction for Sentry |
 | R7 | Two tenants connect the same Cloudflare account | Allowed; snapshots are per tenant; isolation tests cover it (Q-DNS-14) |
 | R8 | Zone delete is irreversible at Cloudflare | Typed name enforced in the service, `domains.delete` only, tombstone with records for 30 days, optional `require_no_records` |
-| R9 | Sodium root key loss = every token unusable | Documented rotation and backup; DoctrineEncrypt for Beacon (managed key); connections flip to "needs a new token" instead of crashing |
+| R9 | Sodium root key loss = every token unusable | Documented rotation and backup; DoctrineEncrypt for the host application (managed key); connections flip to "needs a new token" instead of crashing |
 | R10 | DNS content (TXT) may hold verification secrets | TXT hashed in events and audit; snapshot visible only with `View`; not exported in 0.x |
 
-## 23. Beacon conflicts and notes (relay to Beacon)
+## 23. The host application conflicts and notes (relay to the host application)
 
 1. FR-005 *Refresh* under `#[AsWriteUnit]` and synchronous "after each write" refresh: breaks REQ-RUNTIME-003 rule 9 and
    REQ-RUNTIME-001 (60 s in a web request). Proposed: enqueue (202) + Messenger handler (§9.1).
@@ -794,7 +794,7 @@ which scope enables what, account-owned vs user tokens), `.github/SECURITY.md`. 
    optional scopes with "unknown" display (F3).
 4. FR-008 create zone needs a Cloudflare account id; the dialog needs an account picker when a token sees several
    accounts (F2).
-5. Beacon block A needs the snapshot, which the requested split puts in bundle 0.2.0 (§20).
+5. The host application block A needs the snapshot, which the requested split puts in bundle 0.2.0 (§20).
 6. "Id-only events" vs "TXT values hashed in payloads" and FR-011 audit content: events carry ids + values with TXT
    hashed (Q-DNS-6).
 7. FR-002 tenant mismatch = 404 is kept; permission denials stay 403 (REQ-UI-002) — compatible. 0.2.1: a per-object
@@ -835,7 +835,7 @@ What slice S1 (0.1.0) does differently from the text above, and why. Everything 
 
 Items left for 0.2.0 (contract sections 9, 16, 20 S2): the snapshot tables and reader, the leased refresh with its
 Messenger handler and Scheduler bridge, tombstones and their purge, `connection:purge`, `tenant:erase`, pacing, the
-read-only UiKit UI with its access-check events, and the HttpLog naming bridge. Later (Beacon, 2026-12-02): an
+read-only UiKit UI with its access-check events, and the HttpLog naming bridge. Later (the host application, 2026-12-02): an
 optional BIND export before a zone delete (Q-DNS-3 b).
 
 ## 25. 0.2.0 build deviations

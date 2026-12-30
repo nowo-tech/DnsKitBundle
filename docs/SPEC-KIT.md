@@ -206,7 +206,7 @@ find src -type f | wc -l
 
 The **Total production sources** row in `code-inventory.md` must match this count.
 
-In **DnsKitBundle**, the baseline inventory covers **166/166** files under `src/` (PHP classes, interfaces, enums and traits, the two Doctrine XML mappings and ten translation catalogues).
+In **DnsKitBundle**, the baseline inventory covers **240/240** files under `src/` (PHP classes, interfaces, enums and traits, the five Doctrine XML mappings, six Twig templates and ten translation catalogues).
 
 ---
 

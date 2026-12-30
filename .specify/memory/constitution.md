@@ -4,7 +4,7 @@
 
 ### I. Documented integrator contract
 Product behaviour lives in `docs/CONTRACT.md` (contract v0.1: owner answers Q-DNS-1 … 14 of 2026-12-02 in
-`docs/QUESTIONS.md`, Beacon cross-check, plus the 0.1.0 deviations of section 24), `specs/001-baseline/spec.md`,
+`docs/QUESTIONS.md`, the host application cross-check, plus the 0.1.0 deviations of section 24), `specs/001-baseline/spec.md`,
 `docs/SPEC-DRIVEN-DEVELOPMENT.md` and the integrator docs (`USAGE.md`, `CONFIGURATION.md`, `CLOUDFLARE.md`). The code is the reference for
 0.1.0; demos are illustrative unless promoted in the spec.
 
