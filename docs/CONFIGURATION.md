@@ -12,6 +12,7 @@
 - [Pages (0.2.0)](#pages-020)
 - [Host ports](#host-ports)
 - [HTTP client (0.3.1)](#http-client-031)
+  - [What a host client can still do (0.3.2)](#what-a-host-client-can-still-do-032)
 - [Timeouts](#timeouts)
 - [Rules checked at build time](#rules-checked-at-build-time)
 - [Translations](#translations)
