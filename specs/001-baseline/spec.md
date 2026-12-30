@@ -149,7 +149,7 @@ removes it. **Acceptance**: every POST carries its CSRF token; the token is neve
 
 - **Connection**: a tenant's label and sealed API token for one provider account.
 - **Zone** and **DNS record**: what the provider port reads and writes.
-- **Write log entry**: the bookkeeping of one write, keyed by its idempotency key.
+- **Write log entry**: the bookkeeping of one write, with its own id. It is reserved under the idempotency key when the caller gives one; the key is optional.
 - **Snapshot** (0.2.0): stored zones, records and refresh state per connection.
 
 ## Non-goals
