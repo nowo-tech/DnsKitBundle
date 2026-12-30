@@ -5,7 +5,9 @@
 **Status**: Baseline of 0.1.0, extended with 0.2.0 ([`002-snapshot-refresh-ui`](../002-snapshot-refresh-ui/spec.md)) (contract v0.1, [docs/CONTRACT.md](../../docs/CONTRACT.md); answers
 [docs/QUESTIONS.md](../../docs/QUESTIONS.md))
 **Input**: host application spec `270-cloudflare-domains`, tasks T001 (block A) and T007 (block B); owner answers
-Q-DNS-1..14 (2026-12-02).
+Q-DNS-1..14 (2026-12-02).  
+**Code inventory**: [`code-inventory.md`](code-inventory.md)  
+**Integrator specification**: [`docs/SPEC-DRIVEN-DEVELOPMENT.md`](../../docs/SPEC-DRIVEN-DEVELOPMENT.md) (integrator docs: [installation](../../docs/INSTALLATION.md), [configuration](../../docs/CONFIGURATION.md), [usage](../../docs/USAGE.md))
 
 ## Summary
 
@@ -143,6 +145,40 @@ removes it. **Acceptance**: every POST carries its CSRF token; the token is neve
 - **FR-UI-002**: Access-check events dispatched as a chain (connection → zone → record) for every person check; a deny
   at any level wins; lists filtered per object (connections, zones, records).
 
+## Key entities
+
+- **Connection**: a tenant's label and sealed API token for one provider account.
+- **Zone** and **DNS record**: what the provider port reads and writes.
+- **Write log entry**: the bookkeeping of one write, keyed by its idempotency key.
+- **Snapshot** (0.2.0): stored zones, records and refresh state per connection.
+
+## Non-goals
+
+The list of [CONTRACT.md section 1](../../docs/CONTRACT.md#1-purpose-and-non-goals) (0.x):
+
+- Buying, transferring or renewing domains, and registrar contact data.
+- Writing DNSSEC, page rules, firewall, Workers or SSL settings.
+- A bulk zone-file import or export interface, and automatic SPF, DKIM or DMARC fixes.
+- A view across tenants, providers other than Cloudflare, Cloudflare global API keys and OAuth.
+
+## Assumptions
+
+- The host application identifies the tenant and the actor, and grants access through the access checker (deny by default).
+- Sealing keys come from the environment, never from a database.
+- The provider token has the scopes that the wanted operations need.
+- Background refresh and purges run through the console, Messenger or the Scheduler bridge.
+
+## Validation
+
+```bash
+composer qa            # code style check and tests
+composer phpstan       # static analysis
+composer deptrac       # layer rules
+composer test-coverage-100
+make release-check     # full pre-release gate (Docker)
+git ls-files src | wc -l   # must equal the inventory total (SC-005)
+```
+
 ## Success criteria
 
 - **SC-001**: 100 % line coverage of `src/`, PHPStan max, Deptrac and Igor clean.
@@ -150,3 +186,4 @@ removes it. **Acceptance**: every POST carries its CSRF token; the token is neve
 - **SC-003**: No real Cloudflare call and no real token anywhere in the repository or its tests.
 - **SC-004** (0.2.0): A refresh of 100 zones / 5 000 records costs about 1 + 3 × 100 provider calls (plus record
   pages of 100) paced at `outbound.max_requests_per_second`; the snapshot pages answer from the database only.
+- **SC-005**: **240/240** files under `src/` mapped in [`code-inventory.md`](code-inventory.md) (`git ls-files src`).
